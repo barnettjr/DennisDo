@@ -135,7 +135,7 @@ let curHash = (location.hash || '').startsWith('#/') ? location.hash : '#/dash';
 const rs = u => { try { history.replaceState(null, '', u); } catch {} };
 function navTo(h) { curHash = '#/' + h; try { location.hash = curHash; } catch {} render(); }
 const route = () => (curHash.replace(/^#\/?/, '') || 'dash').split('/');
-const VIEWS = [['dash', 'Dashboard', '▦'], ['today', 'Today', '☀'], ['important', 'Important', '★'], ['planned', 'Planned', '▤'], ['all', 'All tasks', '☰'], ['done', 'Completed', '✓']];
+const VIEWS = [['search', 'Search', '⌕'], ['dash', 'Dashboard', '▦'], ['today', 'Today', '☀'], ['important', 'Important', '★'], ['planned', 'Planned', '▤'], ['all', 'All tasks', '☰'], ['done', 'Completed', '✓'], ['report', 'Weekly report', '▥']];
 
 function counts() {
   const td = todayStr(), open = live().filter(t => !t.done);
@@ -152,9 +152,9 @@ function renderNav() {
     `<button class="nav" data-act="newlist"><span>＋</span>New list</button><div class="sep"></div>` +
     `<button class="nav ${r === 'settings' ? 'on' : ''}" data-go="settings"><span>⚙</span>Settings &amp; sync</button>`;
   const tabs = [['dash', 'Home', '▦'], ['today', 'Today', '☀'], ['planned', 'Planned', '▤'], ['lists', 'Lists', '☰'], ['settings', 'More', '⚙']];
-  $('#tabs').innerHTML = tabs.map(([k, n, i]) => `<button class="${r === k || (k === 'lists' && (r.startsWith('list/') || r === 'all' || r === 'important' || r === 'done')) ? 'on' : ''}" data-go="${k}"><b>${i}</b>${n}</button>`).join('');
+  $('#tabs').innerHTML = tabs.map(([k, n, i]) => `<button class="${r === k || (k === 'lists' && (r.startsWith('list/') || r === 'all' || r === 'important' || r === 'done' || r === 'report')) ? 'on' : ''}" data-go="${k}"><b>${i}</b>${n}</button>`).join('');
 }
-function render() { renderNav(); renderView(); renderSync(); if (openId) renderDrawer(); }
+function render() { renderNav(); renderView(); renderSync(); if (openId) renderDrawer(); afterRender(); }
 
 function taskRow(t, opts = {}) {
   const td = todayStr(), l = listById(t.list), od = t.due && t.due < td && !t.done;
@@ -162,7 +162,7 @@ function taskRow(t, opts = {}) {
   const due = t.due ? `<span class="${od ? 'od' : t.due === td ? 'td' : ''}">${t.meeting ? '📅 ' : ''}${fmtDay(t.due)}${t.time ? ' · ' + fmtTime(t.time) : ''}</span>` : '';
   return `<div class="t ${t.done ? 'done' : ''} p${t.priority}" data-open="${t.id}">
     <button class="ck" data-done="${t.id}" aria-label="Complete">✓</button>
-    <div class="tb"><div class="ti">${esc(t.title)}</div>
+    <div class="tb"><div class="ti">${opts.hl ? hl(t.title, opts.hl) : esc(t.title)}</div>${opts.snip ? `<div class="snip">${opts.snip}</div>` : ''}
       <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : ''}${steps}${t.myDay && !opts.noDay ? '<span>☀ My Day</span>' : ''}${opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : ''}${t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? '<span>🔔</span>' : ''}</div></div>
     <button class="st ${t.star ? 'on' : ''}" data-star="${t.id}" aria-label="Important">${t.star ? '★' : '☆'}</button></div>`;
 }
@@ -172,9 +172,9 @@ const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.time ||
 function renderView() {
   const [r, arg] = route(), td = todayStr(), view = $('#view'), open = live().filter(t => !t.done);
   let h = '';
-  if (q) {
-    const hits = live().filter(t => (t.title + ' ' + t.notes + ' ' + t.tags.join(' ')).toLowerCase().includes(q.toLowerCase())).sort(byDue);
-    h = `<h2 class="vt">Search</h2><p class="sub">${hits.length} result(s) for “${esc(q)}”</p><div class="card tg">${hits.map(t => taskRow(t)).join('') || '<div class="empty">Nothing found</div>'}</div>`;
+  if (r === 'search') {
+    if ($('#sq')) { const sq = $('#sq'); if (sq.value !== q) sq.value = q; $('#sres').innerHTML = resultsHTML(); return; } // keep the input (and keyboard) alive on re-render
+    h = viewSearch();
   } else if (r === 'dash') h = viewDash();
   else if (r === 'today') {
     const od = open.filter(t => t.due && t.due < td).sort(byDue), tt = open.filter(t => t.due === td || (t.myDay && !(t.due && t.due < td))).sort(byDue);
@@ -195,15 +195,143 @@ function renderView() {
     const items = live().filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 300), days = [];
     items.forEach(t => { const k = t.doneAt ? doneDay(t) : ''; let g = days.find(x => x[0] === k); if (!g) days.push(g = [k, []]); g[1].push(t); });
     h = `<h2 class="vt">Completed</h2><p class="sub">${items.length} task${items.length === 1 ? '' : 's'} · <button class="btn sm danger" data-act="clearDone">Clear all completed</button></p>` + (days.map(([k, arr]) => group(k ? fmtDay(k) : 'No date', arr)).join('') || '<div class="empty">Nothing completed yet.</div>');
-  } else if (r === 'lists') h = viewLists();
+  } else if (r === 'report') h = viewReport();
+  else if (r === 'lists') h = viewLists();
   else if (r === 'settings') h = viewSettings();
   view.innerHTML = h;
 }
 
+/* ---------- weekly report ---------- */
+let repOff = 0; // 0 = this week, -1 = last week, ...
+const dlabel = (d, o) => d.toLocaleDateString(undefined, o || { weekday: 'short', month: 'short', day: 'numeric' });
+function reportData(off) {
+  const today = P.sod(new Date()), s = P.addDays(today, -((today.getDay() + 6) % 7) + 7 * off), e = P.addDays(s, 7), S = +s, E = +e, now = Date.now();
+  const isDone = (t, a, b) => t.done && t.doneAt >= a && t.doneAt < b;
+  const tasks = live().filter(t => !t.meeting && isDone(t, S, E)).sort((a, b) => a.doneAt - b.doneAt);
+  const prevCount = live().filter(t => !t.meeting && isDone(t, +P.addDays(s, -7), S)).length;
+  const withDue = tasks.filter(t => t.due), onTime = withDue.filter(t => doneDay(t) <= t.due).length;
+  const mt = t => +new Date(t.meeting.start);
+  const meetings = live().filter(t => t.meeting && mt(t) >= S && mt(t) < E && mt(t) <= now).sort((a, b) => mt(a) - mt(b));
+  const sy = ymd(s), ey = ymd(e), ty = todayStr();
+  const slipped = live().filter(t => !t.done && !t.meeting && t.due && t.due >= sy && t.due < ey && t.due < ty).sort(byDue);
+  const next = live().filter(t => !t.done && t.due && t.due >= ey && t.due < ymd(P.addDays(e, 7))).sort(byDue);
+  return { s, e, fri: P.addDays(s, 4), tasks, prevCount, withDue, onTime, meetings, slipped, next };
+}
+const repRange = d => `${dlabel(d.s, { month: 'short', day: 'numeric' })} – ${dlabel(d.fri, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+function repGroups(d, by) {
+  const g = new Map();
+  d.tasks.forEach(t => {
+    const key = by === 'list' ? (listById(t.list) || {}).name || 'Tasks' : dlabel(new Date(t.doneAt), { weekday: 'long', month: 'short', day: 'numeric' });
+    if (!g.has(key)) g.set(key, []); g.get(key).push(t);
+  });
+  return [...g.entries()];
+}
+function viewReport() {
+  const d = reportData(repOff), by = settings.reportGroup === 'list' ? 'list' : 'day', fmt = settings.reportFmt === 'md' ? 'md' : 'plain';
+  const delta = d.tasks.length - d.prevCount, pct = d.withDue.length ? Math.round(d.onTime / d.withDue.length * 100) : null;
+  const sec = (title, n, body, cls = '') => `<div class="card repsec" style="margin-bottom:12px"><h3 class="${cls}">${title}<span>${n}</span></h3>${body}</div>`;
+  const line = (t, extra) => `<div class="rl"><button class="rlb" data-open="${t.id}">${esc(t.title)}</button><span class="hint">${extra}</span></div>`;
+  const groups = repGroups(d, by);
+  return `<h2 class="vt">Weekly report</h2>
+  <div class="repnav noprint"><button class="btn sm" data-act="repprev" aria-label="Previous week">‹ Prev</button><b>${esc(repRange(d))}</b><button class="btn sm" data-act="repnext" ${repOff >= 0 ? 'disabled' : ''} aria-label="Next week">Next ›</button>${repOff ? '<button class="btn sm" data-act="repthis">This week</button>' : ''}</div>
+  <div class="printonly"><b>${esc(repRange(d))}</b> · generated ${esc(new Date().toLocaleDateString())}</div>
+  <div class="grid tiles" style="margin-top:12px">
+    <div class="card tile ok"><b>${d.tasks.length}</b><span>Tasks completed${d.prevCount || d.tasks.length ? ` · <span style="color:${delta >= 0 ? 'var(--ok)' : 'var(--bad)'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}</span> vs last week` : ''}</span></div>
+    <div class="card tile"><b>${pct === null ? '–' : pct + '%'}</b><span>Finished on time${d.withDue.length ? ` (${d.onTime}/${d.withDue.length} dated)` : ''}</span></div>
+    <div class="card tile"><b>${d.meetings.length}</b><span>Meeting${d.meetings.length === 1 ? '' : 's'}</span></div>
+    <div class="card tile ${d.slipped.length ? 'bad' : ''}"><b>${d.slipped.length}</b><span>Still open from this week</span></div>
+  </div>
+  <div class="card noprint" style="margin-bottom:12px"><div class="row" style="justify-content:space-between"><div class="row"><span class="hint">Group by</span><div class="seg"><button class="${by === 'day' ? 'on' : ''}" data-act="repgroup" data-id="day">Day</button><button class="${by === 'list' ? 'on' : ''}" data-act="repgroup" data-id="list">List</button></div></div>
+    <div class="row"><select id="repfmt" aria-label="Copy format"><option value="plain" ${fmt === 'plain' ? 'selected' : ''}>Plain text</option><option value="md" ${fmt === 'md' ? 'selected' : ''}>Markdown</option></select><button class="btn pri sm" data-act="repcopy">Copy report</button><button class="btn sm" data-act="repprint">Print / PDF</button><button class="btn sm" data-act="repcsv">CSV</button></div></div></div>
+  ${sec('✓ Completed', d.tasks.length, groups.length ? groups.map(([k, arr]) => `<div class="rgh">${esc(k)} · ${arr.length}</div>${arr.map(t => line(t, esc(by === 'list' ? dlabel(new Date(t.doneAt)) : (listById(t.list) || {}).name || ''))).join('')}`).join('') : '<div class="empty">Nothing completed in this week.</div>', 'ok')}
+  ${d.meetings.length ? sec('📅 Meetings', d.meetings.length, d.meetings.map(t => line(t, esc(fmtDT(new Date(t.meeting.start))) + (t.meeting.attendees?.length ? ` · ${t.meeting.attendees.length} people` : ''))).join('')) : ''}
+  ${d.slipped.length ? sec('Still open from this week', d.slipped.length, d.slipped.map(t => line(t, 'was due ' + esc(fmtDay(t.due)))).join(''), 'bad') : ''}
+  ${d.next.length ? sec('Coming up next week', d.next.length, d.next.map(t => line(t, esc(fmtDay(t.due)) + (t.time ? ' · ' + esc(fmtTime(t.time)) : ''))).join('')) : ''}`;
+}
+function reportText(d, fmt, by) {
+  const md = fmt === 'md', H = s => md ? `\n## ${s}\n` : `\n${s.toUpperCase()}\n`, B = md ? '- ' : '• ';
+  const delta = d.tasks.length - d.prevCount, pct = d.withDue.length ? Math.round(d.onTime / d.withDue.length * 100) + '% on time, ' : '';
+  const out = [(md ? '# ' : '') + `Weekly report — ${repRange(d)}`,
+    `${d.tasks.length} tasks completed (${delta >= 0 ? '+' : ''}${delta} vs last week), ${pct}${d.meetings.length} meeting${d.meetings.length === 1 ? '' : 's'}, ${d.slipped.length} still open.`];
+  out.push(H('Completed'));
+  if (!d.tasks.length) out.push('(nothing completed this week)');
+  repGroups(d, by).forEach(([k, arr]) => { out.push((md ? '### ' : '') + k); arr.forEach(t => out.push(B + t.title + (by === 'day' && (listById(t.list) || {}).name ? ` (${listById(t.list).name})` : ''))); out.push(''); });
+  if (d.meetings.length) { out.push(H('Meetings')); d.meetings.forEach(t => out.push(B + fmtDT(new Date(t.meeting.start)) + ' — ' + t.title)); }
+  if (d.slipped.length) { out.push(H('Still open from this week')); d.slipped.forEach(t => out.push(B + t.title + ` (was due ${fmtDay(t.due)})`)); }
+  if (d.next.length) { out.push(H('Coming up next week')); d.next.forEach(t => out.push(B + t.title + ` (${fmtDay(t.due)})`)); }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+const csvCell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+function reportCSV(d) {
+  const rows = [['Type', 'Date', 'Time', 'Task', 'List', 'Due', 'Priority', 'Tags', 'Notes']];
+  d.tasks.forEach(t => { const c = new Date(t.doneAt); rows.push(['Completed', ymd(c), c.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), t.title, (listById(t.list) || {}).name || '', t.due, ['', 'Low', 'Medium', 'High'][t.priority], t.tags.join(' '), t.notes]); });
+  d.meetings.forEach(t => { const c = new Date(t.meeting.start); rows.push(['Meeting', ymd(c), c.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), t.title, (listById(t.list) || {}).name || '', t.due, '', t.tags.join(' '), '']); });
+  d.slipped.forEach(t => rows.push(['Still open', '', '', t.title, (listById(t.list) || {}).name || '', t.due, ['', 'Low', 'Medium', 'High'][t.priority], t.tags.join(' '), t.notes]));
+  return rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+}
+function download(name, text, type) {
+  const b = new Blob(['﻿' + text], { type }), u = URL.createObjectURL(b), a = document.createElement('a');
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000);
+}
+async function reportAct(a, id) {
+  const d = reportData(repOff), by = settings.reportGroup === 'list' ? 'list' : 'day';
+  if (a === 'repprev') { repOff--; renderView(); }
+  else if (a === 'repnext') { if (repOff < 0) { repOff++; renderView(); } }
+  else if (a === 'repthis') { repOff = 0; renderView(); }
+  else if (a === 'repgroup') { settings.reportGroup = id; saveSettings(); renderView(); }
+  else if (a === 'repcopy') {
+    const text = reportText(d, settings.reportFmt === 'md' ? 'md' : 'plain', by);
+    try { await navigator.clipboard.writeText(text); toast('Report copied — paste it into Outlook, Teams or a doc'); }
+    catch { const m = modal(`<h2>Copy report</h2><p class="hint">Your browser blocked automatic copying. Select all and copy:</p><textarea id="repbox" readonly style="min-height:260px"></textarea><div class="row" style="justify-content:flex-end"><button class="btn pri" id="repok">Done</button></div>`); const box = $('#repbox', m); box.value = text; box.focus(); box.select(); $('#repok', m).onclick = () => m.close(); }
+  }
+  else if (a === 'repprint') { try { window.print(); } catch { toast('Printing isn’t available here — use Copy report or CSV'); } }
+  else if (a === 'repcsv') { download(`weekly-report-${ymd(d.s)}.csv`, reportCSV(d), 'text/csv;charset=utf-8'); toast('Downloading CSV…'); }
+}
+
+/* ---------- search ---------- */
+let searchFocusPending = false;
+const tokensOf = s => s.toLowerCase().split(/\s+/).filter(Boolean);
+function hl(raw, toks) {
+  raw = String(raw ?? ''); if (!toks.length) return esc(raw);
+  const re = new RegExp('(' + toks.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'ig');
+  return raw.split(re).map((p, i) => i % 2 ? `<mark>${esc(p)}</mark>` : esc(p)).join('');
+}
+function searchFields(t) {
+  const m = t.meeting || {};
+  return [['Notes', t.notes], ['Step', t.steps.map(s => s.t).join(' \u2022 ')], ['Tag', t.tags.map(x => '@' + x).join(' ')], ['Attendees', (m.attendees || []).join(', ')],
+    ['Organizer', m.organizer], ['Where', m.where], ['Agenda', (m.agenda || []).join(' \u2022 ')], ['List', (listById(t.list) || {}).name], ['Source', t.source]];
+}
+function searchHits(toks) {
+  return live().map(t => {
+    const title = t.title.toLowerCase(), fields = searchFields(t), all = (title + ' ' + fields.map(f => (f[1] || '').toLowerCase()).join(' '));
+    if (!toks.every(x => all.includes(x))) return null;
+    let score = 0; toks.forEach(x => { if (title.startsWith(x)) score += 3; else if (title.includes(x)) score += 2; });
+    let snip = '';
+    if (!toks.every(x => title.includes(x))) { // matched somewhere other than the title: show where
+      const f = fields.find(f => f[1] && toks.some(x => f[1].toLowerCase().includes(x)));
+      if (f) { const low = f[1].toLowerCase(), k = Math.min(...toks.map(x => low.indexOf(x)).filter(n => n >= 0)), s = Math.max(0, k - 30);
+        snip = `<b>${f[0]}:</b> ${s ? '\u2026' : ''}${hl(f[1].slice(s, s + 110), toks)}${f[1].length > s + 110 ? '\u2026' : ''}`; }
+    }
+    return { t, score, snip };
+  }).filter(Boolean).sort((a, b) => (a.t.done - b.t.done) || (b.score - a.score) || byDue(a.t, b.t));
+}
+function resultsHTML() {
+  const toks = tokensOf(q);
+  if (!toks.length) return '<div class="empty">Search titles, notes, tags, steps, attendees, locations and list names.<br>Completed tasks are included.</div>';
+  const hits = searchHits(toks);
+  if (!hits.length) return `<div class="empty">No tasks match “${esc(q)}”.</div>`;
+  return `<p class="sub" style="margin:4px 2px 8px">${hits.length} result${hits.length === 1 ? '' : 's'}</p><div class="card tg">${hits.slice(0, 200).map(h => taskRow(h.t, { hl: toks, snip: h.snip })).join('')}</div>${hits.length > 200 ? '<div class="hint" style="padding:8px">Showing the first 200 — narrow your search.</div>' : ''}`;
+}
+function viewSearch() {
+  return `<h2 class="vt">Search</h2><div class="searchbox"><input id="sq" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search tasks, notes, tags, people…" value="${esc(q)}"><button class="btn sm" id="sqClear" aria-label="Clear search">✕</button></div><div id="sres">${resultsHTML()}</div>`;
+}
+function goSearch() { searchFocusPending = true; closeDrawer(); navTo('search'); }
+function afterRender() { if (searchFocusPending && route()[0] === 'search') { searchFocusPending = false; const el = $('#sq'); if (el) { el.focus(); el.select(); } } }
+
 /* ---------- lists overview (the only way to reach lists on a phone) ---------- */
 function viewLists() {
   const c = counts();
-  const quick = [['all', 'All tasks', '☰', c.all], ['important', 'Important', '★', c.important], ['done', 'Completed', '✓', '']];
+  const quick = [['all', 'All tasks', '☰', c.all], ['important', 'Important', '★', c.important], ['done', 'Completed', '✓', ''], ['report', 'Weekly report', '▥', '']];
   return `<h2 class="vt">Lists</h2><p class="sub"><button class="btn pri sm" data-act="newlist">＋ New list</button></p>
   <div class="grid">${quick.map(([k, n, i, cnt]) => `<button class="lcard" data-go="${k}"><div class="row" style="justify-content:space-between"><span>${i} ${n}</span><span class="hint">${cnt}</span></div></button>`).join('')}</div>
   <div class="grp">My lists · ${lists().length}</div>
@@ -252,6 +380,7 @@ function viewDash() {
     <div class="card"><h3>Coming up</h3>${upcoming || '<div class="empty">Nothing in the next 7 days.</div>'}</div>
     <div class="card"><h3>Lists <button class="btn sm" data-act="newlist">＋ New list</button></h3><div class="grid">${lists().map(l => { const all = live().filter(t => t.list === l.id), o = all.filter(t => !t.done).length, pc = all.length ? Math.round((all.length - o) / all.length * 100) : 0;
       return `<button class="lcard" data-go="list/${l.id}"><div class="row" style="justify-content:space-between"><span><span style="color:${l.color}">●</span> ${esc(l.name)}</span><span class="hint">${o} open</span></div><div class="bar"><i style="width:${pc}%;background:${l.color}"></i></div></button>`; }).join('')}</div></div>
+    <div class="card"><h3>This week <button class="btn sm" data-go="report">Weekly report</button></h3>${(() => { const w = reportData(0), dl = w.tasks.length - w.prevCount; return `<div class="row" style="align-items:baseline;gap:10px"><b style="font-size:30px;letter-spacing:-1px;color:var(--ok)">${w.tasks.length}</b><span class="hint">tasks completed${w.prevCount || w.tasks.length ? ` · ${dl >= 0 ? '▲' : '▼'} ${Math.abs(dl)} vs last week` : ''}${w.meetings.length ? ` · ${w.meetings.length} meeting${w.meetings.length > 1 ? 's' : ''}` : ''}</span></div>`; })()}</div>
     <div class="card"><h3>Completed · last 14 days</h3><div class="spark">${hist.map(([d, n]) => `<i class="${n ? '' : 'z'}" style="height:${n ? Math.max(8, n / mx * 100) : 3}%" title="${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: ${n}"></i>`).join('')}</div><div class="sparklbl"><span>${hist[0][0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span><span>today</span></div></div>
   </div></div>`;
 }
@@ -592,11 +721,13 @@ document.addEventListener('click', e => {
   const done = t.closest('[data-done]'); if (done) { e.stopPropagation(); toggleDone(done.dataset.done); return; }
   const star = t.closest('[data-star]'); if (star) { e.stopPropagation(); const x = byId(star.dataset.star); x.star = !x.star; touch(x); commit(); return; }
   const stepdel = t.closest('[data-stepdel]'); if (stepdel) { const x = byId(openId); x.steps.splice(+stepdel.dataset.stepdel, 1); touch(x); commit(); return; }
-  const go = t.closest('[data-go]'); if (go) { e.preventDefault(); q = ''; $('#qa').value = ''; closeDrawer(); navTo(go.dataset.go); return; }
+  if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
+  const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); navTo(go.dataset.go); return; }
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
   const act = t.closest('[data-act]'); if (act) doAct(act.dataset.act, act.dataset.id);
 });
 function doAct(a, id) {
+  if (a.startsWith('rep')) return reportAct(a, id);
   if (a === 'closedrawer') closeDrawer();
   else if (a === 'deltask') deleteTask(id);
   else if (a === 'myday') { const x = byId(id); x.myDay = !x.myDay; touch(x); commit(); }
@@ -616,12 +747,15 @@ function doAct(a, id) {
   else if (a === 'testnotify') notify('DennisDo test', 'If you can see this, alerts work on this device.');
   else if (a === 'export') { const b = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' }), u = URL.createObjectURL(b), l = document.createElement('a'); l.href = u; l.download = `dennisdo-backup-${todayStr()}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
 }
-document.addEventListener('input', e => { if (e.target.id === 'f-notes') autosize(e.target); if (e.target.id === 'f-title') autosize(e.target, 0); if (e.target.id === 'p-name') { const v = $('#p-preview'); if (v) v.textContent = e.target.value.trim() || 'Dennis'; } });
+document.addEventListener('input', e => { if (e.target.id === 'sq') { q = e.target.value; $('#sres').innerHTML = resultsHTML(); } if (e.target.id === 'f-notes') autosize(e.target); if (e.target.id === 'f-title') autosize(e.target, 0); if (e.target.id === 'p-name') { const v = $('#p-preview'); if (v) v.textContent = e.target.value.trim() || 'Dennis'; } });
 window.addEventListener('resize', () => { autosize($('#f-notes')); autosize($('#f-title'), 0); });
-document.addEventListener('change', e => { if ($('#drawer').contains(e.target)) drawerChange(e); else if ($('#view').contains(e.target)) settingsChange(e); });
+document.addEventListener('change', e => { if (e.target.id === 'repfmt') { settings.reportFmt = e.target.value; saveSettings(); return; } handleChange(e); });
+function handleChange(e) { if ($('#drawer').contains(e.target)) drawerChange(e); else if ($('#view').contains(e.target)) settingsChange(e); }
 document.addEventListener('keydown', e => {
   if (e.target.id === 'f-newstep' && e.key === 'Enter' && e.target.value.trim()) { const t = byId(openId); t.steps.push({ t: e.target.value.trim(), done: false }); touch(t); commit(); setTimeout(() => $('#f-newstep')?.focus(), 0); }
   else if (e.target.id === 'f-title' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+  else if (e.target.id === 'sq' && e.key === 'Escape') { q = ''; e.target.value = ''; $('#sres').innerHTML = resultsHTML(); }
+  else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); goSearch(); }
   else if (e.key === 'Escape' && openId && !document.querySelector('dialog[open]')) closeDrawer();
   else if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { e.preventDefault(); $('#qa').focus(); }
 });
@@ -629,17 +763,17 @@ const qa = $('#qa');
 qa.addEventListener('keydown', e => {
   if (e.key === 'Enter' && qa.value.trim()) {
     const v = qa.value.trim();
-    if (v.startsWith('?')) { q = v.slice(1).trim(); renderView(); return; }
+    if (v.startsWith('?')) { q = v.slice(1).trim(); qa.value = ''; return goSearch(); }
     const r = route(), defList = r[0] === 'list' ? r[1] : undefined, p = P.parseLine(v);
     if (r[0] === 'today' && !p.due) p.due = todayStr();
-    const made = addTasks([p], { list: defList }); qa.value = ''; q = ''; if (made[0]) toast('Added: ' + made[0].title, { label: 'Edit', fn: () => openTask(made[0].id) });
-  } else if (e.key === 'Escape') { qa.value = ''; q = ''; renderView(); }
+    const made = addTasks([p], { list: defList }); qa.value = ''; if (made[0]) toast('Added: ' + made[0].title, { label: 'Edit', fn: () => openTask(made[0].id) });
+  } else if (e.key === 'Escape') { qa.value = ''; }
 });
-qa.addEventListener('input', () => { if (q && !qa.value.startsWith('?')) { q = ''; renderView(); } });
 qa.addEventListener('paste', e => {
   const txt = (e.clipboardData || window.clipboardData).getData('text');
   if (/\n/.test(txt.trim())) { e.preventDefault(); if (/^(from|subject|when|sent)\s*:/im.test(txt) || /BEGIN:VEVENT/.test(txt)) openMessage(txt); else openBulk(txt); }
 });
+$('#searchBtn').onclick = () => goSearch();
 $('#bulkBtn').onclick = () => openBulk();
 $('#msgBtn').onclick = () => openMessage();
 $('#sync').onclick = () => { if (!settings.clientId || !settings.gConnected) navTo('settings'); else syncNow(true); };
