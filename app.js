@@ -31,7 +31,7 @@ const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2'
 const jget = (k, d) => { try { return JSON.parse(LSX.getItem(k)) ?? d; } catch { return d; } };
 let db = jget(LS_DB, null) || { lists: [{ id: 'tasks', name: 'Tasks', color: COLORS[0], updated: 1 }], tasks: [], prefs: { ...DEF_PREFS } };
 db.prefs = { ...DEF_PREFS, ...(db.prefs || {}) };
-let settings = { clientId: '', calendar: true, gConnected: false, fileId: '', lastSync: 0, ...jget(LS_SET, {}) };
+let settings = { theme: 'auto', clientId: '', calendar: true, gConnected: false, fileId: '', lastSync: 0, ...jget(LS_SET, {}) };
 const persist = () => { LSX.setItem(LS_DB, JSON.stringify(db)); };
 const saveSettings = () => LSX.setItem(LS_SET, JSON.stringify(settings));
 
@@ -285,7 +285,7 @@ function prepHTML(t) {
   if (!t.steps.length) h += `<div style="margin-top:10px"><button class="btn sm" data-act="addprep" data-id="${t.id}">＋ Add prep checklist</button></div>`;
   return h;
 }
-function autosize(ta) { if (!ta) return; ta.style.height = 'auto'; ta.style.height = Math.max(84, ta.scrollHeight + 2) + 'px'; }
+function autosize(ta, min = 84) { if (!ta) return; ta.style.height = 'auto'; ta.style.height = Math.max(min, ta.scrollHeight + 2) + 'px'; }
 function openTask(id) { openId = id; $('#drawer').hidden = false; renderDrawer(); }
 function closeDrawer() { openId = null; $('#drawer').hidden = true; }
 function renderDrawer() {
@@ -293,7 +293,7 @@ function renderDrawer() {
   if (!t || t.deleted) { closeDrawer(); return; }
   const keep = document.activeElement && el.contains(document.activeElement) ? document.activeElement.id : '';
   el.innerHTML = `<div class="dh"><button class="btn sm" data-act="closedrawer">← Close</button><div class="row"><button class="btn sm" data-done="${t.id}">${t.done ? 'Reopen' : 'Mark done'}</button><button class="btn sm danger" data-act="deltask" data-id="${t.id}">Delete</button></div></div>
-  <div class="fld"><input class="titlein" id="f-title" value="${esc(t.title)}"></div>
+  <div class="fld"><textarea class="titlein" id="f-title" rows="1" aria-label="Task title">${esc(t.title)}</textarea></div>
   ${t.done ? `<div class="fld"><label>Completed on</label><input type="date" id="f-doneat" value="${t.doneAt ? doneDay(t) : ''}"></div>` : ''}
   <div class="row"><button class="btn sm ${t.star ? 'pri' : ''}" data-star="${t.id}">${t.star ? '★ Important' : '☆ Mark important'}</button>
     <button class="btn sm ${t.myDay ? 'pri' : ''}" data-act="myday" data-id="${t.id}">☀ ${t.myDay ? 'In My Day' : 'Add to My Day'}</button></div>
@@ -308,7 +308,7 @@ function renderDrawer() {
   <div class="fld"><label>Steps</label><div id="steps">${t.steps.map((s, i) => `<div class="step ${s.done ? 'done' : ''}"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''}><input type="text" data-steptext="${i}" value="${esc(s.t)}"><button class="st" data-stepdel="${i}">✕</button></div>`).join('')}
     <div class="step"><span>＋</span><input type="text" id="f-newstep" placeholder="Add a step and press Enter"></div></div></div>
   <details class="prep" ${t.meeting ? 'open' : ''}><summary>${t.meeting ? 'Meeting prep brief' : 'Prep brief'}</summary>${prepHTML(t)}</details>`;
-  autosize($('#f-notes', el));
+  autosize($('#f-notes', el)); autosize($('#f-title', el), 0);
   if (keep) { const n = $('#' + keep, el); if (n) n.focus(); }
 }
 function drawerChange(e) {
@@ -616,12 +616,12 @@ function doAct(a, id) {
   else if (a === 'testnotify') notify('DennisDo test', 'If you can see this, alerts work on this device.');
   else if (a === 'export') { const b = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' }), u = URL.createObjectURL(b), l = document.createElement('a'); l.href = u; l.download = `dennisdo-backup-${todayStr()}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
 }
-document.addEventListener('input', e => { if (e.target.id === 'f-notes') autosize(e.target); if (e.target.id === 'p-name') { const v = $('#p-preview'); if (v) v.textContent = e.target.value.trim() || 'Dennis'; } });
-window.addEventListener('resize', () => autosize($('#f-notes')));
+document.addEventListener('input', e => { if (e.target.id === 'f-notes') autosize(e.target); if (e.target.id === 'f-title') autosize(e.target, 0); if (e.target.id === 'p-name') { const v = $('#p-preview'); if (v) v.textContent = e.target.value.trim() || 'Dennis'; } });
+window.addEventListener('resize', () => { autosize($('#f-notes')); autosize($('#f-title'), 0); });
 document.addEventListener('change', e => { if ($('#drawer').contains(e.target)) drawerChange(e); else if ($('#view').contains(e.target)) settingsChange(e); });
 document.addEventListener('keydown', e => {
   if (e.target.id === 'f-newstep' && e.key === 'Enter' && e.target.value.trim()) { const t = byId(openId); t.steps.push({ t: e.target.value.trim(), done: false }); touch(t); commit(); setTimeout(() => $('#f-newstep')?.focus(), 0); }
-  else if (e.target.id === 'f-title' && e.key === 'Enter') e.target.blur();
+  else if (e.target.id === 'f-title' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
   else if (e.key === 'Escape' && openId && !document.querySelector('dialog[open]')) closeDrawer();
   else if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { e.preventDefault(); $('#qa').focus(); }
 });
@@ -650,6 +650,19 @@ window.addEventListener('online', () => settings.gConnected && syncNow(false));
   e.preventDefault(); if (ev !== 'drop') return;
   const f = [...(e.dataTransfer.files || [])].find(f => /\.ics$/i.test(f.name)); if (f) openMessage(await f.text());
 }));
+
+/* ===== light / dark / auto (per device) ===== */
+const THEMES = { auto: ['◐', 'Auto (follows your device)'], light: ['☀', 'Light'], dark: ['☾', 'Dark'] };
+function applyTheme() {
+  const th = THEMES[settings.theme] ? settings.theme : 'auto', r = document.documentElement;
+  if (th === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', th);
+  const dark = th === 'dark' || (th === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = dark ? '#0f1115' : '#2563eb';
+  const b = $('#theme'); if (b) { b.textContent = THEMES[th][0]; b.title = 'Theme: ' + THEMES[th][1] + ' — tap to change'; }
+}
+$('#theme').onclick = () => { const o = ['auto', 'light', 'dark']; settings.theme = o[(o.indexOf(settings.theme) + 1) % 3]; saveSettings(); applyTheme(); toast('Theme: ' + THEMES[settings.theme][1]); };
+if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
+applyTheme();
 
 /* ===== touch: no pinch / double-tap zoom, lock page behind drawer ===== */
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
