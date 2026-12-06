@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DennisDo</title>
+<meta name="theme-color" content="#2563eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DennisDo">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side"></aside>
+  <main>
+    <header id="top">
+      <div id="qawrap">
+        <input id="qa" type="text" autocomplete="off" enterkeyhint="done"
+               placeholder='Add a task…  e.g. "Send report fri 3pm #work !!"'>
+        <button id="bulkBtn" class="ibtn" title="Paste many tasks at once">＋≡</button>
+        <button id="msgBtn" class="ibtn" title="Add from an email or meeting invite">✉</button>
+      </div>
+      <button id="sync" class="chip" title="Sync status"></button>
+    </header>
+    <div id="view"></div>
+  </main>
+  <nav id="tabs"></nav>
+  <aside id="drawer" hidden></aside>
+</div>
+<div id="toast" role="status"></div>
+<script src="parse.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+# DennisDo
+
+A private To Do replacement. Installs as an app on iPhone, Android, Mac and Windows from one codebase. It has no backend. Your data lives on each device and syncs through a hidden file in **your own Google Drive**.
+
+## What it does
+
+| You asked for | How it works |
+|---|---|
+| Runs on phone, tablet, computer | Installable PWA: opens in its own window, works offline |
+| Sync across devices, private | One JSON file in Drive's hidden *appDataFolder* (only this app can see it). Merges per task, so offline edits on two devices combine instead of overwriting |
+| Notification reminders | In-app alerts while open/backgrounded, plus **Google Calendar mirror**: each reminder becomes a calendar event with a popup alert, delivered by the Google Calendar app even when DennisDo is closed |
+| Add tasks from M365 email/calendar | **✉ button**: paste an Outlook email or invite (or drop an `.ics`). It extracts subject, time, attendees, Teams link, agenda, and proposes action items as tasks. Android/desktop also get **Share → DennisDo** |
+| Prep for meetings/tasks | **Prep brief** on every task: when/where/join link, attendees, agenda, a prep checklist (editable template), related open tasks, and notes from earlier occurrences of the same meeting |
+| Mass task creation | **＋≡ button**, or just paste several lines into the quick-add box |
+| Dashboard | Home screen: overdue/today/week/done tiles, next meeting with countdown, focus list, needs-prep list, coming up, list progress, 14-day completion chart |
+
+## Quick-add language
+
+`Send report fri 3pm #work !! @finance`
+
+- Dates: `today`, `tomorrow`, `fri`, `next week`, `in 2 weeks`, `12/15`, `Jan 5`, `2026-12-31`, `eow`, `eom`
+- Times: `3pm`, `3:30pm`, `15:00`, `noon`
+- Repeat: `every day`, `every weekday`, `every week`, `every monday`, `every month`
+- `#list` (created if new), `@tag`, priority `!` `!!` `!!!` or `p1`/`p2`/`p3`
+- Start the box with `?` to search.
+
+## Setup (once)
+
+### 1. Host the files (free, static, no server logic)
+A PWA must be served over https once so devices can install it. Easiest: **GitHub Pages**.
+1. Create a GitHub repo, upload this folder's files (everything except `test-parse.js` and this README, if you like), enable Settings → Pages → deploy from `main`.
+2. Your URL will be `https://<you>.github.io/<repo>/`. The page contains no personal data; your tasks stay on your devices and in your Drive.
+
+(Alternatives: Netlify Drop, Cloudflare Pages, or any static host.)
+
+### 2. Install on each device
+- **iPhone/iPad**: open the URL in Safari → Share → *Add to Home Screen*.
+- **Android**: Chrome → ⋮ → *Install app*.
+- **Mac/Windows**: Chrome/Edge → install icon in the address bar.
+
+### 3. Google sync + calendar reminders
+In-app **Settings & sync** has the step-by-step. In short: Google Cloud Console → new project → enable *Drive API* and *Calendar API* → OAuth consent screen (External, add yourself as a test user) → OAuth client ID (Web) with your site URL as an authorized JavaScript origin. Paste the Client ID in the app on each device and press **Connect Google**.
+
+## Honest limits
+
+- **Reminders when the app is fully closed** rely on the Google Calendar mirror. A static web app cannot receive true background push without a server. The Google Calendar app must be installed and signed in on each phone.
+- **iPhone**: notifications from the app itself require iOS 16.4+ and the app added to the Home Screen. The Calendar mirror works regardless.
+- **Share → DennisDo** isn't offered by iOS for PWAs. On iPhone use copy → ✉ → Paste.
+- **Microsoft 365 is paste/import only** (your choice, to avoid IT consent). A Graph sign-in could be added later if your tenant allows app registrations.
+- Test-user mode on Google OAuth makes sign-in tokens expire after 7 days; the app asks you to tap *Reconnect*. Publishing the OAuth app to "In production" (no review needed for personal use with sensitive scopes under 100 users, but Google shows an "unverified" warning) removes this.
+- Meeting prep is rules-based (no AI), as requested.
+
+## Files
+`index.html` `style.css` `app.js` (app) · `parse.js` (quick-add / email / ICS parsers, tested by `node test-parse.js`) · `sw.js` (offline + notification clicks) · `manifest.webmanifest` + icons.
+
+Backups: Settings → *Export JSON backup*.
