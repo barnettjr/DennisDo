@@ -8,12 +8,17 @@
   --ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--hi:#1b2538;--shadow:0 1px 2px rgba(0,0,0,.4);
 }}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html{touch-action:manipulation}
+*{-webkit-touch-callout:none}
+input,textarea,[contenteditable]{-webkit-touch-callout:default;-webkit-user-select:text;user-select:text}
+button,.t,.nav,.lcard,.tile{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 body{font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);-webkit-tap-highlight-color:transparent}
 button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{font-size:16px}
 button{cursor:pointer}
-#app{display:grid;grid-template-columns:var(--side) 1fr;height:100%}
-#side{background:var(--card);border-right:1px solid var(--line);padding:16px 10px;overflow:auto}
+#app{display:grid;grid-template-columns:var(--side) minmax(0,1fr);height:100%;height:100dvh;overflow:hidden}
+#side{background:var(--card);border-right:1px solid var(--line);padding:16px 10px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
 #side h1{font-size:18px;margin:4px 10px 14px;letter-spacing:-.2px}
 #side h1 span{color:var(--brand)}
 .nav{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border:0;background:none;border-radius:9px;text-align:left}
@@ -23,13 +28,13 @@ button{cursor:pointer}
 .nav .dot{width:10px;height:10px;border-radius:50%;flex:none}
 .sep{height:1px;background:var(--line);margin:10px 8px}
 .sidelabel{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:10px 12px 4px}
-main{display:flex;flex-direction:column;min-width:0;height:100%}
-#top{display:flex;gap:10px;align-items:center;padding:12px 18px;padding-top:max(12px,env(safe-area-inset-top));background:var(--bg);position:sticky;top:0;z-index:5}
+main{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;overflow:hidden}
+#top{flex:none;display:flex;gap:10px;align-items:center;padding:12px 18px;padding-top:max(12px,env(safe-area-inset-top));background:var(--bg);z-index:5}
 #qawrap{flex:1;display:flex;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:4px;box-shadow:var(--shadow)}
 #qa{flex:1;border:0;background:none;padding:9px 10px;outline:none;min-width:0}
 .ibtn{border:0;background:var(--bg);border-radius:8px;padding:0 12px;font-size:15px}
 .ibtn:hover{background:var(--hi)}
-#view{flex:1;overflow:auto;padding:4px 18px 90px}
+#view{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding:4px 18px 90px}
 .chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 11px;font-size:12px;color:var(--mute);white-space:nowrap}
 .chip.ok{color:var(--ok)}.chip.bad{color:var(--bad)}
 h2.vt{font-size:22px;margin:8px 0 2px;letter-spacing:-.3px}
@@ -81,7 +86,7 @@ h2.vt{font-size:22px;margin:8px 0 2px;letter-spacing:-.3px}
 .day:last-child{border:0}.day b{width:74px;flex:none;color:var(--mute);font-weight:600;font-size:12.5px;padding-top:1px}
 .pill{display:inline-block;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:1px 9px;font-size:12px;color:var(--mute)}
 /* drawer */
-#drawer{position:fixed;top:0;right:0;bottom:0;width:min(460px,100%);background:var(--card);border-left:1px solid var(--line);box-shadow:-10px 0 40px rgba(0,0,0,.18);z-index:20;overflow:auto;padding:16px 18px 40px;padding-top:max(16px,env(safe-area-inset-top))}
+#drawer{position:fixed;top:0;right:0;bottom:0;width:min(460px,100%);background:var(--card);border-left:1px solid var(--line);box-shadow:-10px 0 40px rgba(0,0,0,.18);z-index:20;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding:16px 18px 40px;padding-top:max(16px,env(safe-area-inset-top))}
 #drawer[hidden]{display:none}
 .dh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .fld{display:grid;gap:4px;margin:10px 0}
@@ -102,9 +107,9 @@ details.prep>summary{cursor:pointer;font-weight:650}
 .prep ul{margin:0;padding-left:18px}
 .rel{display:block;padding:3px 0;color:var(--brand);cursor:pointer;background:none;border:0;text-align:left}
 /* dialogs */
-dialog{border:0;border-radius:16px;padding:0;width:min(720px,94vw);max-height:90vh;background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog{border:0;border-radius:16px;padding:0;width:min(720px,94vw);max-height:90vh;max-height:90dvh;overflow:hidden;background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
 dialog::backdrop{background:rgba(10,12,18,.5)}
-.dlg{padding:18px 20px;display:grid;gap:12px}
+.dlg{padding:18px 20px;display:grid;gap:12px;max-height:90vh;max-height:90dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .dlg h2{margin:0;font-size:19px}
 .dlg textarea{width:100%;min-height:150px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px;resize:vertical}
 .prev{max-height:34vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
@@ -121,9 +126,9 @@ dialog::backdrop{background:rgba(10,12,18,.5)}
 #toast button{background:none;border:0;color:#93c5fd;margin-left:10px;font-weight:600}
 #tabs{display:none}
 @media (max-width:820px){
-  #app{grid-template-columns:1fr;grid-template-rows:1fr auto}
+  #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
   #side{display:none}
-  #tabs{display:flex;border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom);position:sticky;bottom:0;z-index:6}
+  #tabs{display:flex;border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom);z-index:6}
   #tabs button{flex:1;border:0;background:none;padding:9px 2px 7px;font-size:11px;color:var(--mute);display:grid;gap:1px;justify-items:center}
   #tabs button b{font-size:18px;font-weight:400}
   #tabs button.on{color:var(--brand);font-weight:600}
@@ -131,6 +136,8 @@ dialog::backdrop{background:rgba(10,12,18,.5)}
   .cols{grid-template-columns:1fr}
   #top{padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top))}
   #view{padding:4px 12px 24px}
+  #drawer{width:100%;border-left:0}
+  .tile b{font-size:26px}
   #sync{display:none}
   #toast{bottom:80px}
   .two{grid-template-columns:1fr}
