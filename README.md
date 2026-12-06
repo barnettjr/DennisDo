@@ -54,3 +54,15 @@ In-app **Settings & sync** has the step-by-step. In short: Google Cloud Console 
 `index.html` `style.css` `app.js` (app) · `parse.js` (quick-add / email / ICS parsers, tested by `node test-parse.js`) · `sw.js` (offline + notification clicks) · `manifest.webmanifest` + icons.
 
 Backups: Settings → *Export JSON backup*.
+
+## Google Tasks sync (optional, two-way)
+
+Settings → **Google Tasks · two-way sync**. Lists ↔ Google task lists, tasks ↔ tasks, steps ↔ subtasks.
+
+One-time setup in your Google project: enable the **Google Tasks API**, and add the scope `https://www.googleapis.com/auth/tasks` to the OAuth consent screen. Then turn the switch on in each device's Settings and approve the extra permission.
+
+- Syncs: title, notes, due date, done/not done, steps, list.
+- Stays in this app only: due time, reminders, repeat, priority, star, tags, My Day (Google Tasks has no fields for them).
+- Newest edit wins if both sides changed; deleting on one side deletes on the other. If more than ~40% of linked tasks vanish from Google at once, they are kept here and a warning is shown.
+- Only open tasks and tasks finished in the last 30 days are sent/imported. The "Getting started" tips are not sent.
+- The local list "Tasks" is matched to Google's "My Tasks". Tasks moved to another list in Google's app are re-created here without local-only fields.

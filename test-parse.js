@@ -66,5 +66,24 @@ END:VEVENT
 END:VCALENDAR`;
 const ev = P.parseICS(ics);
 eq('ics', [ev.length, ev[0].subject, ev[0].where, ev[0].organizer, ev[0].link, ev[0].agenda], [1, 'Design review', 'Room 4', 'Jo', 'https://zoom.us/j/123', ['Mockups', 'Timeline']]);
+r = P.parseLine('Firewall adjustment (Ticket #1871184)', now); eq('ticket-hash', [r.title, r.listName], ['Firewall adjustment (Ticket #1871184)', '']);
+r = P.parseLine('Plan trip #Travel', now); eq('real-list', [r.title, r.listName], ['Plan trip', 'Travel']);
+const ol = P.parseOutline(`Weekly Review 2026-12-07
+  - [ ] Process flagged emails
+  - [x] Close completed tasks
+  > Org time
+  > - a bullet inside the note
+  >
+  > Second paragraph
+Call vendor tomorrow !!
+  plain indented note
+- Task with a bullet at top level
+`, now);
+eq('outline count', ol.map(x => x.title), ['Weekly Review', 'Call vendor', 'Task with a bullet at top level']);
+eq('outline steps', ol[0].steps, [{ t: 'Process flagged emails', done: false }, { t: 'Close completed tasks', done: true }]);
+eq('outline notes', ol[0].notes, 'Org time\n- a bullet inside the note\n\nSecond paragraph');
+eq('outline task2', [ol[1].due, ol[1].priority, ol[1].notes, ol[1].steps.length], ['2026-12-07', 2, 'plain indented note', 0]);
+eq('outline due', ol[0].due, '2026-12-07');
+const ol2 = P.parseOutline('   A\n     - s1\n   B', now); eq('dedent', [ol2.length, ol2[0].steps.length], [2, 1]);
 console.log(fails ? fails + ' FAILED' : 'all parser tests passed');
 process.exit(fails ? 1 : 0);

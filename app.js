@@ -2,6 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
+const APP_VERSION = '2026.12.06-g'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -22,7 +23,7 @@ const dateOf = s => { const [y, m, d] = s.split('-').map(Number); return new Dat
 const DAY = 864e5;
 
 /* ================= state ================= */
-const LS_DB = 'dennisdo.db.v1', LS_SET = 'dennisdo.settings.v1', LS_FIRED = 'dennisdo.fired.v1', LS_CAL = 'dennisdo.calmap.v1';
+const LS_DB = 'dennisdo.db.v1', LS_SET = 'dennisdo.settings.v1', LS_FIRED = 'dennisdo.fired.v1', LS_CAL = 'dennisdo.calmap.v1', LS_GT = 'dennisdo.gtasks.v1';
 const DEF_PREFS = {
   steps: ['Review the agenda and what I want out of it', 'Check related open tasks', 'Write down questions / decisions needed', 'Confirm join link or room'],
   name: 'Dennis', remind: 0, meetingRemind: 30, defaultTime: '09:00', updated: 0
@@ -31,7 +32,7 @@ const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2'
 const jget = (k, d) => { try { return JSON.parse(LSX.getItem(k)) ?? d; } catch { return d; } };
 let db = jget(LS_DB, null) || { lists: [{ id: 'tasks', name: 'Tasks', color: COLORS[0], updated: 1 }], tasks: [], prefs: { ...DEF_PREFS } };
 db.prefs = { ...DEF_PREFS, ...(db.prefs || {}) };
-let settings = { theme: 'auto', clientId: '', calendar: true, gConnected: false, fileId: '', lastSync: 0, ...jget(LS_SET, {}) };
+let settings = { theme: 'auto', clientId: '', calendar: true, gtasks: false, gtErr: '', gtLast: 0, gConnected: false, fileId: '', lastSync: 0, ...jget(LS_SET, {}) };
 const persist = () => { LSX.setItem(LS_DB, JSON.stringify(db)); };
 const saveSettings = () => LSX.setItem(LS_SET, JSON.stringify(settings));
 
@@ -100,7 +101,7 @@ function toggleDone(id) {
   if (!t.done) {
     t.done = true; t.doneAt = Date.now(); touch(t);
     if (t.repeat && t.due) {
-      const nt = newTask({ ...t, id: uid(), done: false, doneAt: 0, due: nextDue(t), steps: t.steps.map(s => ({ ...s, done: false })), meeting: null, created: Date.now(), updated: Date.now() });
+      const nt = newTask({ ...t, id: uid(), done: false, doneAt: 0, due: nextDue(t), gt: '', steps: t.steps.map(s => ({ t: s.t, done: false })), meeting: null, created: Date.now(), updated: Date.now() });
       db.tasks.push(nt); toast('Done — next one: ' + fmtDay(nt.due));
     } else toast('Task completed', { label: 'Undo', fn: () => { t.done = false; t.doneAt = 0; touch(t); commit(); } });
   } else { t.done = false; t.doneAt = 0; touch(t); }
@@ -122,7 +123,8 @@ function addTasks(parsedList, defaults = {}) {
       list = l.id;
     }
     const t = newTask({ title: p.title, due: p.due, time: p.time, priority: p.priority, tags: p.tags, repeat: p.repeat, done: !!p.done,
-      list: list || lists()[0].id, remind: p.due ? (p.remind ?? db.prefs.remind) : null, doneAt: p.done ? Date.now() : 0, ...(p.extra || {}) });
+      list: list || lists()[0].id, remind: p.due ? (p.remind ?? db.prefs.remind) : null, doneAt: p.done ? Date.now() : 0,
+      ...(p.steps && p.steps.length ? { steps: p.steps.map(s => ({ t: s.t, done: !!s.done })) } : {}), ...(p.notes ? { notes: p.notes } : {}), ...(p.extra || {}) });
     db.tasks.push(t); made.push(t);
   });
   commit(); return made;
@@ -470,15 +472,16 @@ function chipsFor(p) {
   return [p.due ? '📅 ' + fmtDay(p.due) : '', p.time ? '⏰ ' + fmtTime(p.time) : '', p.priority ? '!'.repeat(p.priority) : '', l, p.repeat ? '⟳ ' + p.repeat : '', ...(p.tags || []).map(x => '@' + x)].filter(Boolean).join('  ');
 }
 function openBulk(text = '') {
-  const d = modal(`<h2>Add many tasks</h2><p class="hint">One task per line. Bullets and checkboxes are fine. Smart words work in every line: <code>fri 3pm</code> <code>tomorrow</code> <code>in 2 weeks</code> <code>12/15</code> <code>every monday</code> <code>#list</code> <code>@tag</code> <code>!</code>/<code>!!</code>/<code>!!!</code> (priority)</p>
+  const d = modal(`<h2>Add many tasks</h2><p class="hint">One task per line. Bullets and checkboxes are fine. Smart words work in every task line: <code>fri 3pm</code> <code>tomorrow</code> <code>in 2 weeks</code> <code>12/15</code> <code>every monday</code> <code>#list</code> <code>@tag</code> <code>!</code>/<code>!!</code>/<code>!!!</code> (priority)</p>
+    <p class="hint"><b>Steps and notes:</b> indent <code>- step</code> (or <code>- [x] done step</code>) under a task for its checklist, and start a line with <code>&gt;</code> for its notes.</p>
     <textarea id="bulkText" placeholder="- Draft Q1 plan fri&#10;- Book travel #trips next week&#10;- [ ] Review contract !! by 12/18"></textarea>
     <div class="row"><label class="hint">Add to list</label><select id="bulkList">${lists().map(l => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select><button class="btn sm" id="bulkPaste">Paste from clipboard</button></div>
     <div class="prev" id="bulkPrev"></div><div class="row" style="justify-content:flex-end"><button class="btn" id="bulkCancel">Cancel</button><button class="btn pri" id="bulkAdd">Add</button></div>`);
   const ta = $('#bulkText', d), prev = $('#bulkPrev', d); ta.value = text;
   let parsed = [];
   const upd = () => {
-    parsed = ta.value.split('\n').map(l => l.trim()).filter(Boolean).map(l => P.parseLine(l));
-    prev.innerHTML = parsed.length ? parsed.map(p => `<div class="pr"><span>${p.done ? '☑' : '☐'}</span><div style="flex:1"><div>${esc(p.title)}</div><div class="hint">${esc(chipsFor(p))}</div></div></div>`).join('') : '<div class="empty">Preview appears here</div>';
+    parsed = P.parseOutline(ta.value);
+    prev.innerHTML = parsed.length ? parsed.map(p => `<div class="pr"><span>${p.done ? '☑' : '☐'}</span><div style="flex:1"><div>${esc(p.title)}</div><div class="hint">${esc(chipsFor(p))}${p.steps && p.steps.length ? '  ☑ ' + p.steps.length + ' step' + (p.steps.length > 1 ? 's' : '') : ''}${p.notes ? '  📝 notes' : ''}</div></div></div>`).join('') : '<div class="empty">Preview appears here</div>';
     $('#bulkAdd', d).textContent = parsed.length ? `Add ${parsed.length} task${parsed.length > 1 ? 's' : ''}` : 'Add';
   };
   ta.addEventListener('input', upd); upd(); ta.focus();
@@ -549,6 +552,12 @@ function viewSettings() {
       <li>OAuth consent screen → External → add yourself under <b>Test users</b>. Add scopes <span class="code">drive.appdata</span> and <span class="code">calendar.events</span>.</li>
       <li>Credentials → Create → OAuth client ID → <b>Web application</b>. Under Authorized JavaScript origins add: <span class="code">${esc(origin)}</span></li>
       <li>Copy the Client ID here, press Connect Google. On your other devices, install the app, paste the same Client ID and connect.</li></ol></details></div>
+  <div class="card sect"><h3>Google Tasks · two-way sync</h3>
+    <p class="hint">Keeps this app and the Google Tasks app (Gmail, Calendar side panel, phone) in step. Your lists become Google lists, steps become subtasks, and tasks you add in Google Tasks show up here. Needs the Cloud sync above to be connected first.</p>
+    <p class="hint"><b>What travels:</b> title, notes, due <i>date</i>, done/not done, steps, list. <b>Stays only here:</b> due time, reminders, repeat, priority, ★, tags, My Day. (Google Tasks has no place for those. A repeating task here still creates its next copy here.) Deleting on either side deletes on the other. Changes made on both sides: the newest edit wins.</p>
+    <div class="row"><button class="btn ${settings.gtasks ? '' : 'pri'}" data-act="gtoggle">${settings.gtasks ? 'Turn off Google Tasks sync' : 'Turn on Google Tasks sync'}</button>${settings.gtasks ? '<button class="btn" data-act="syncnow">Sync now</button>' : ''}<span class="hint">${settings.gtasks ? (settings.gtErr ? '⚠ ' + esc(settings.gtErr) : (settings.gtLast ? 'Last synced ' + new Date(settings.gtLast).toLocaleString() : 'Waiting for first sync')) : 'Off on this device'}</span></div>
+    <p class="hint">Turning it on sends your open tasks (and ones finished in the last 30 days) to Google Tasks, and imports your open Google tasks. You'll be asked to approve one extra permission. Turn it on once per device.</p>
+    <details style="margin-top:10px"><summary class="hint">One-time setup in your Google project</summary><ol class="hint"><li>console.cloud.google.com → APIs &amp; Services → Library → enable <b>Google Tasks API</b>.</li><li>OAuth consent screen → Data access / Scopes → add <span class="code">…/auth/tasks</span>.</li><li>Come back here and turn it on, then approve the new permission.</li></ol></details></div>
   <div class="card sect"><h3>Notifications</h3>
     <p class="hint">Status: <b>${notif}</b>. The app alerts you while it's open or running in the background. For alerts when it's fully closed, keep “Put reminders on my Google Calendar” on — the Google Calendar app delivers those on every device.</p>
     <div class="row"><button class="btn" data-act="notify">Enable notifications</button><button class="btn" data-act="testnotify">Send test</button></div></div>
@@ -556,6 +565,7 @@ function viewSettings() {
     <div class="fld"><label>Reminder for meetings</label><select id="p-mremind">${[[0, 'At start'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before'], [1440, '1 day before']].map(([v, n]) => `<option value="${v}" ${db.prefs.meetingRemind === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
     <div class="fld"><label>Time used when a task has a date but no time</label><input type="time" id="p-time" value="${db.prefs.defaultTime}"></div>
     <div class="fld"><label>Meeting prep checklist template (one step per line)</label><textarea id="p-steps">${esc(db.prefs.steps.join('\n'))}</textarea></div></div>
+  <div class="card sect"><h3>About</h3><p class="hint">Version <b>${APP_VERSION}</b>. If this doesn't match the newest version you uploaded, this device is still showing an older copy — close the app completely and reopen it.</p></div>
   <div class="card sect"><h3>Your data</h3><div class="row"><button class="btn" data-act="export">Export JSON backup</button><label class="btn">Import JSON backup<input type="file" id="importJson" accept="application/json,.json" hidden></label><label class="btn">Import .ics invites<input type="file" id="importIcs" accept=".ics,text/calendar" hidden></label></div></div></div>`;
 }
 function settingsChange(e) {
@@ -601,7 +611,8 @@ function merge(local, remote) {
 }
 
 /* ================= sync: Google ================= */
-const SCOPES = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.events';
+const SCOPES_BASE = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.events';
+const scopes = () => SCOPES_BASE + (settings.gtasks ? ' https://www.googleapis.com/auth/tasks' : '');
 let tok = '', tokExp = 0, gClient = null, syncing = false, syncTimer = null, syncMsg = '';
 const loadGIS = () => new Promise((res, rej) => {
   if (window.google && google.accounts && google.accounts.oauth2) return res();
@@ -611,7 +622,7 @@ async function gToken(interactive) {
   if (tok && Date.now() < tokExp - 60000) return tok;
   await loadGIS();
   return new Promise((res, rej) => {
-    if (!gClient || gClient._cid !== settings.clientId) { gClient = google.accounts.oauth2.initTokenClient({ client_id: settings.clientId, scope: SCOPES, callback: () => {} }); gClient._cid = settings.clientId; }
+    if (!gClient || gClient._cid !== settings.clientId + scopes()) { gClient = google.accounts.oauth2.initTokenClient({ client_id: settings.clientId, scope: scopes(), callback: () => {} }); gClient._cid = settings.clientId + scopes(); }
     gClient.callback = r => { if (r.error) return rej(new Error(r.error_description || r.error)); tok = r.access_token; tokExp = Date.now() + (r.expires_in || 3600) * 1000;
       if (!settings.gConnected) { settings.gConnected = true; saveSettings(); } res(tok); };
     gClient.error_callback = e => rej(new Error(e.type === 'popup_closed' ? 'Sign-in cancelled' : (e.type || 'sign-in failed')));
@@ -648,7 +659,13 @@ async function syncNow(interactive = false) {
     const remote = f ? await driveRead(f.id) : null;
     const m = merge(db, remote);
     db = m.data; persist();
-    if (!f || m.localNewer) await driveWrite(f ? f.id : null, db);
+    let gtChanged = false;
+    if (settings.gtasks) { // Google Tasks problems never block Drive / Calendar sync
+      try { const r = await syncGTasks(); gtChanged = r.changed; settings.gtErr = r.warn || ''; settings.gtLast = Date.now(); if (r.changed) { persist(); } }
+      catch (e) { console.warn(e); settings.gtErr = e.message; if (interactive) toast(e.message); }
+      saveSettings();
+    }
+    if (!f || m.localNewer || gtChanged) await driveWrite(f ? f.id : null, db);
     if (settings.calendar) await syncCalendar();
     settings.lastSync = Date.now(); saveSettings(); syncMsg = '';
     render(); if (interactive) toast('Synced');
@@ -688,6 +705,175 @@ async function syncCalendar() {
     if (r.ok) { map[t.id] = sig; n++; } else if (r.status === 403 || r.status === 401) throw new Error('Calendar access denied — enable the Calendar API / re-connect');
   }
   LSX.setItem(LS_CAL, JSON.stringify(map));
+}
+
+/* ================= Google Tasks two-way sync ================= */
+// Lists <-> Google task lists, tasks <-> tasks, steps <-> subtasks. Links (list.gl, task.gt, step.g) live in the synced data so every device agrees;
+// the per-device map below remembers each task's state at the last sync so we know which side changed.
+const GT = 'https://tasks.googleapis.com/tasks/v1';
+const gtNorm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const gtStamp = x => Date.parse((x && x.updated) || '') || 0;
+async function gtReq(method, path, body) {
+  const r = await gfetch(GT + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401 || r.status === 403) throw new Error('Google Tasks access denied — enable the Google Tasks API in your Google project, then press Reconnect');
+  if (r.status === 404 || r.status === 410) return null;
+  if (!r.ok) throw new Error('Google Tasks error ' + r.status);
+  return r.status === 204 ? {} : r.json();
+}
+async function gtAll(listId) {
+  let out = [], pt = '';
+  do {
+    const j = await gtReq('GET', `/lists/${listId}/tasks?showCompleted=true&showHidden=true&showDeleted=true&maxResults=100${pt ? '&pageToken=' + encodeURIComponent(pt) : ''}`);
+    if (!j) break; out = out.concat(j.items || []); pt = j.nextPageToken || '';
+  } while (pt);
+  return out;
+}
+const gtBody = (t, create) => {
+  const b = { title: (t.title || '(untitled)').slice(0, 1000), notes: (t.notes || '').slice(0, 8000), status: t.done ? 'completed' : 'needsAction' };
+  if (t.due) b.due = t.due + 'T00:00:00.000Z'; else if (!create) b.due = null;
+  if (t.done) b.completed = new Date(t.doneAt || Date.now()).toISOString(); else if (!create) b.completed = null;
+  return b;
+};
+const gtSkip = t => /^welcome\d/.test(t.id) || t.list === 'gs'; // the built-in Getting started tips stay on this app
+function gtApply(t, g, kids) {
+  t.title = g.title || t.title;
+  const gn = g.notes || '';
+  if (!(t.notes.length > 8000 && gn === t.notes.slice(0, 8000))) t.notes = gn;
+  const d = g.due ? g.due.slice(0, 10) : '';
+  if (d !== t.due) { t.due = d; if (!d) { t.time = ''; t.remind = null; } else if (t.remind == null) t.remind = db.prefs.remind ?? null; }
+  const done = g.status === 'completed';
+  if (done !== t.done) { t.done = done; t.doneAt = done ? (Date.parse(g.completed || '') || Date.now()) : 0; }
+  const steps = kids.filter(k => !k.deleted).sort((a, b) => (a.position || '').localeCompare(b.position || ''))
+    .map(k => ({ t: k.title || '', done: k.status === 'completed', g: k.id }));
+  if (JSON.stringify(steps) !== JSON.stringify(t.steps)) t.steps = steps;
+  touch(t);
+}
+async function syncGTasks() {
+  const map = jget(LS_GT, {}), now = Date.now(), recent = now - 30 * DAY, MAXW = 90;
+  let changed = false, writes = 0, held = 0, warn = '';
+  const bump = o => { o.updated = Date.now(); changed = true; };
+  const w = async (...a) => { writes++; return gtReq(...a); };
+
+  /* 1. lists */
+  const gls = ((await gtReq('GET', '/users/@me/lists?maxResults=100')) || {}).items || [];
+  const glIds = new Set(gls.map(x => x.id));
+  db.lists.forEach(l => { // a linked Google list that no longer exists: unlink it (its tasks get re-created, never lost)
+    if (l.gl && !glIds.has(l.gl)) {
+      db.tasks.filter(t => t.list === l.id && t.gt).forEach(t => { delete map[t.id]; t.gt = ''; t.steps.forEach(s => delete s.g); bump(t); });
+      delete l.gl; bump(l);
+    }
+  });
+  for (const g of gls) {
+    let l = db.lists.find(x => x.gl === g.id);
+    if (!l) {
+      const gn = gtNorm(g.title) === 'mytasks' ? 'tasks' : gtNorm(g.title);
+      l = db.lists.find(x => !x.deleted && !x.gl && gtNorm(x.name) === gn);
+      if (l) { l.gl = g.id; bump(l); }
+      else { l = { id: uid(), name: g.title || 'Google Tasks', color: COLORS[lists().length % COLORS.length], updated: Date.now(), gl: g.id }; db.lists.push(l); changed = true; }
+    }
+  }
+  for (const l of db.lists) if (!l.deleted && !l.gl && l.id !== 'gs') {
+    const r = await w('POST', '/users/@me/lists', { title: l.name.slice(0, 1000) });
+    if (r && r.id) { l.gl = r.id; bump(l); }
+  }
+
+  /* 2. fetch every linked list */
+  const active = db.lists.filter(l => !l.deleted && l.gl);
+  const listOfG = new Map(), kidsOf = new Map(), gById = new Map(), fetched = new Set();
+  for (const l of active) {
+    const items = await gtAll(l.gl); fetched.add(l.gl);
+    items.forEach(g => { gById.set(g.id, g); listOfG.set(g.id, l); if (g.parent) { if (!kidsOf.has(g.parent)) kidsOf.set(g.parent, []); kidsOf.get(g.parent).push(g); } });
+  }
+  const linked = new Map(db.tasks.filter(t => t.gt).map(t => [t.gt, t]));
+  const live = new Set();
+  const stampOf = g => Math.max(gtStamp(g), ...(kidsOf.get(g.id) || []).map(gtStamp));
+  const liveKids = g => (kidsOf.get(g.id) || []).filter(k => !k.deleted);
+
+  const pushSteps = async (t, g, lg) => {
+    let st = 0; const kids = liveKids(g), have = new Map(kids.map(k => [k.id, k])), seen = new Set();
+    for (const s of t.steps) {
+      const k = s.g && have.get(s.g);
+      if (k) {
+        seen.add(k.id);
+        if (k.title !== s.t || (k.status === 'completed') !== !!s.done) { const r = await w('PATCH', `/lists/${lg}/tasks/${k.id}`, { title: s.t || '(step)', status: s.done ? 'completed' : 'needsAction', ...(s.done ? {} : { completed: null }) }); if (r) st = Math.max(st, gtStamp(r)); }
+      } else {
+        const r = await w('POST', `/lists/${lg}/tasks?parent=${g.id}`, { title: s.t || '(step)', status: s.done ? 'completed' : 'needsAction' });
+        if (r && r.id) { s.g = r.id; st = Math.max(st, gtStamp(r)); }
+      }
+    }
+    for (const k of kids) if (!seen.has(k.id)) await w('DELETE', `/lists/${lg}/tasks/${k.id}`);
+    return st;
+  };
+
+  /* 3. Google -> local, and local -> Google for tasks that exist on both sides */
+  for (const g of [...gById.values()].filter(x => !x.parent && !x.deleted)) {
+    const gl = listOfG.get(g.id);
+    let t = linked.get(g.id), first = false;
+    if (!t) {
+      const isDone = g.status === 'completed';
+      if (isDone && (Date.parse(g.completed || '') || 0) < recent) continue; // don't import old finished history
+      t = db.tasks.find(x => !x.gt && !x.deleted && x.list === gl.id && gtNorm(x.title) === gtNorm(g.title) && x.done === isDone);
+      if (t) { t.gt = g.id; first = true; }
+      else {
+        if (!(g.title || '').trim()) continue;
+        t = newTask({ title: g.title, list: gl.id, source: 'google', gt: g.id }); db.tasks.push(t); gtApply(t, g, kidsOf.get(g.id) || []);
+        live.add(g.id); map[t.id] = { gu: stampOf(g), lu: t.updated, gl: gl.gl }; changed = true; continue;
+      }
+    }
+    live.add(g.id);
+    if (t.deleted) { // deleted here -> delete there
+      if (writes < MAXW) { await w('DELETE', `/lists/${gl.gl}/tasks/${g.id}`); map[t.id] = { gu: 0, lu: t.updated, gl: gl.gl }; } else held++;
+      continue;
+    }
+    const myList = db.lists.find(x => x.id === t.list);
+    if (myList && myList.gl && myList.gl !== gl.gl) { // moved to another list here -> re-create it in that list
+      if (writes < MAXW) { await w('DELETE', `/lists/${gl.gl}/tasks/${g.id}`); delete map[t.id]; t.gt = ''; t.steps.forEach(s => delete s.g); bump(t); } else held++;
+      continue;
+    }
+    const e = map[t.id], gs = stampOf(g);
+    let win = '';
+    if (!e || first) win = gs > t.updated ? 'g' : 'l';
+    else {
+      const gch = gs !== e.gu, lch = t.updated > e.lu;
+      win = gch && lch ? (gs > t.updated ? 'g' : 'l') : gch ? 'g' : lch ? 'l' : '';
+    }
+    if (win === 'g') { gtApply(t, g, kidsOf.get(g.id) || []); map[t.id] = { gu: gs, lu: t.updated, gl: gl.gl }; changed = true; }
+    else if (win === 'l') {
+      if (writes >= MAXW) { held++; continue; }
+      const r = await w('PATCH', `/lists/${gl.gl}/tasks/${g.id}`, gtBody(t));
+      let st = r ? gtStamp(r) : gs; st = Math.max(st, await pushSteps(t, g, gl.gl));
+      bump(t); map[t.id] = { gu: st, lu: t.updated, gl: gl.gl };
+    } else map[t.id] = { gu: gs, lu: t.updated, gl: gl.gl };
+  }
+
+  /* 4. linked here but gone from Google -> deleted there; guard against mass deletes */
+  const gone = [];
+  for (const t of db.tasks) {
+    if (!t.gt || t.deleted || live.has(t.gt)) continue;
+    const e = map[t.id], lst = db.lists.find(x => x.id === t.list), gid = (e && e.gl) || (lst && lst.gl);
+    if (!gid || !fetched.has(gid)) continue;
+    if (!e || t.updated > e.lu) { delete map[t.id]; t.gt = ''; t.steps.forEach(s => delete s.g); bump(t); } // edited here since: keep it and re-create
+    else gone.push(t);
+  }
+  const nLinked = db.tasks.filter(t => t.gt && !t.deleted).length;
+  if (gone.length > Math.max(5, Math.round(nLinked * 0.4))) warn = `Google Tasks: ${gone.length} tasks vanished on the Google side, so I kept them here. If you really deleted them, delete them here too.`;
+  else gone.forEach(t => { t.deleted = true; bump(t); delete map[t.id]; });
+
+  /* 5. local tasks that don't exist on Google yet */
+  for (const t of db.tasks) {
+    if (t.gt || t.deleted || gtSkip(t) || (t.done && (t.doneAt || 0) < recent)) continue;
+    const lst = db.lists.find(x => x.id === t.list); if (!lst || lst.deleted || !lst.gl) continue;
+    if (writes >= MAXW) { held++; continue; }
+    const r = await w('POST', `/lists/${lst.gl}/tasks`, gtBody(t, true)); if (!r || !r.id) continue;
+    t.gt = r.id; let st = gtStamp(r); const fake = { id: r.id };
+    if (t.steps.length) st = Math.max(st, await pushSteps(t, fake, lst.gl));
+    bump(t); map[t.id] = { gu: st, lu: t.updated, gl: lst.gl };
+  }
+  // anything else we linked: forget map entries for tasks that no longer exist
+  const ids = new Set(db.tasks.map(t => t.id)); Object.keys(map).forEach(k => { if (!ids.has(k)) delete map[k]; });
+  LSX.setItem(LS_GT, JSON.stringify(map));
+  if (held && !warn) warn = `Google Tasks: ${held} more changes will sync on the next round.`;
+  return { changed, warn };
 }
 
 /* ================= notifications (while the app is open / backgrounded) ================= */
@@ -742,6 +928,11 @@ function doAct(a, id) {
   } else if (a === 'clearDone') { if (!confirm('Delete all completed tasks?')) return; live().filter(t => t.done).forEach(t => { t.deleted = true; touch(t); }); commit(); }
   else if (a === 'gconnect') { settings.clientId = ($('#s-client')?.value || settings.clientId).trim(); saveSettings(); syncNow(true); }
   else if (a === 'syncnow') syncNow(true);
+  else if (a === 'gtoggle') {
+    if (!settings.gtasks && (!settings.clientId || !settings.gConnected)) return toast('Connect Google sync first (card above)');
+    settings.gtasks = !settings.gtasks; settings.gtErr = ''; saveSettings(); tok = ''; gClient = null; render();
+    if (settings.gtasks) syncNow(true); else toast('Google Tasks sync is off. Nothing was deleted anywhere.');
+  }
   else if (a === 'gdisconnect') { settings.gConnected = false; tok = ''; saveSettings(); try { google.accounts.oauth2.revoke(tok); } catch {} render(); toast('Disconnected. Your local data is kept.'); }
   else if (a === 'notify') { if (!('Notification' in window)) return toast('Notifications aren’t supported here — on iPhone, add the app to the Home Screen first'); Notification.requestPermission().then(() => render()); }
   else if (a === 'testnotify') notify('DennisDo test', 'If you can see this, alerts work on this device.');
@@ -826,3 +1017,5 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
   window.__dd = { get db() { return db; }, P, addTasks, merge };
 })();
 })();
+
+/* t12 marker */

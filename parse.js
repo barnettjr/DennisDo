@@ -30,7 +30,7 @@
     s = s.replace(/(^|\s)!(high|med|medium|low)\b/i, (a, b, c) => { priority = { low: 1, med: 2, medium: 2, high: 3 }[c.toLowerCase()]; return b; });
     s = s.replace(/(^|\s)(!{1,3})(?=\s|$)/, (a, b, c) => { priority = c.length; return b; });
     s = s.replace(/(^|\s)p([123])(?=\s|$)/i, (a, b, c) => { priority = 4 - Number(c); return b; });
-    s = s.replace(/(^|\s)#([\w-]+)/, (a, b, c) => { listName = c.replace(/-/g, ' '); return b; });
+    s = s.replace(/(^|\s)#([A-Za-z][\w-]*)/, (a, b, c) => { listName = c.replace(/-/g, ' '); return b; }); // #123 (ticket numbers) is not a list
     s = s.replace(/(^|\s)@([\w-]+)/g, (a, b, c) => { tags.push(c.toLowerCase()); return b; });
 
     s = s.replace(/\b(?:every|each)\s+(weekdays?|days?|weeks?|months?|years?|(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)[a-z]*)\b/i, (a, w) => {
@@ -99,6 +99,32 @@
     let title = s.replace(/\s+/g, ' ').replace(/\b(?:by|on|at|due|before|from)\s*$/i, '').replace(/^[\s,;:.-]+|[\s,;:-]+$/g, '').trim();
     if (!title) title = String(raw).replace(/^[\s\-*•\d.)\[\]xX☐□☑✓]+/, '').trim();
     return { title, due, time, priority, listName, tags, repeat, done };
+  }
+
+
+  /* ---------- pasted outline: tasks with steps and notes ----------
+     task line                      (not indented)  -> new task, smart words work
+       - step / - [ ] step / [x]    (indented)      -> checklist step ([x] = done)
+       > note text                  (any indent)    -> note line for the task above ('>' alone = blank line)
+       plain indented text                          -> note line                                         */
+  function parseOutline(text, now) {
+    const rows = String(text || '').replace(/\r/g, '').split('\n').filter(l => l.trim() !== '').map(l => l.replace(/\t/g, '    '));
+    if (!rows.length) return [];
+    const indentOf = l => l.match(/^ */)[0].length, base = Math.min(...rows.map(indentOf));
+    const out = []; let cur = null;
+    for (const l of rows) {
+      const ind = indentOf(l) - base, t = l.trim();
+      if (cur && /^>/.test(t)) { cur.noteLines.push(t.replace(/^>\s?/, '')); continue; }
+      if (cur && ind > 0) {
+        let s = t, done = false, m, isStep = false;
+        while ((m = s.match(/^(?:[-*•▪◦☐□☑✓]|\[[ xX]?\])\s*/)) && m[0].length) { isStep = true; if (/[xX☑✓]/.test(m[0])) done = true; s = s.slice(m[0].length); }
+        if (isStep) { if (s.trim()) cur.steps.push({ t: s.trim(), done }); } else cur.noteLines.push(t);
+        continue;
+      }
+      cur = parseLine(t, now); cur.steps = []; cur.noteLines = []; out.push(cur);
+    }
+    out.forEach(p => { p.notes = p.noteLines.join('\n').replace(/\n{3,}/g, '\n\n').trim(); delete p.noteLines; });
+    return out;
   }
 
   /* ---------- dates inside invites / emails ---------- */
@@ -232,6 +258,6 @@
     });
   }
 
-  const api = { parseLine, parseMessage, parseICS, parseDateTimeText, ymd, addDays, sod, nextWd };
+  const api = { parseLine, parseOutline, parseMessage, parseICS, parseDateTimeText, ymd, addDays, sod, nextWd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DD_Parse = api;
 })(typeof window !== 'undefined' ? window : globalThis);
