@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.07-l'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.07-m'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -506,6 +506,7 @@ function renderDrawer() {
     <button class="btn sm ${t.myDay ? 'pri' : ''}" data-act="myday" data-id="${t.id}">☀ ${t.myDay ? 'In My Day' : 'Add to My Day'}</button></div>
   <div class="two"><div class="fld"><label>Due date</label><input type="date" id="f-due" value="${t.due}"></div>
     <div class="fld"><label>Time</label><input type="time" id="f-time" value="${t.time}"></div></div>
+  ${t.ce ? '' : '<div class="row" style="margin:-2px 0 6px"><button type="button" class="btn sm" data-act="duenow" title="Set the date and time to right now">⏱ Now</button></div>'}
   <div class="two"><div class="fld"><label>Reminder</label><select id="f-remind">${[['', 'None'], [0, 'At due time'], [5, '5 min before'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before']].map(([v, n]) => `<option value="${v}" ${(t.remind == null ? '' : String(t.remind)) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fld"><label>Repeat</label><select id="f-repeat">${[['', 'Never'], ['daily', 'Daily'], ['weekdays', 'Weekdays'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']].map(([v, n]) => `<option value="${v}" ${t.repeat === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
   <div class="two"><div class="fld"><label>Priority</label><select id="f-pri">${['None', 'Low', 'Medium', 'High'].map((n, i) => `<option value="${i}" ${t.priority === i ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
@@ -639,6 +640,7 @@ function openSmart(text = '', defList) {
       <div class="two"><div class="fld"><label>List</label><select id="smList">${pickable.map(l => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select></div>
         <div class="fld"><label>Priority</label><select id="smPri">${opts([[0, 'None'], [1, 'Low'], [2, 'Medium'], [3, 'High']], 0)}</select></div></div>
       <div class="two"><div class="fld"><label>Due date</label><input type="date" id="smDue"></div><div class="fld"><label>Time</label><input type="time" id="smTime"></div></div>
+      <div class="row" style="margin:-2px 0 6px"><button type="button" class="btn sm" data-now="1" title="Set the date and time to right now">⏱ Now</button></div>
       <div class="two"><div class="fld"><label>Reminder</label><select id="smRem">${opts([['', 'None'], [0, 'At due time'], [5, '5 min before'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before']], db.prefs.remind ?? '')}</select></div>
         <div class="fld"><label>Repeat</label><select id="smRep">${opts([['', 'Never'], ['daily', 'Daily'], ['weekdays', 'Weekdays'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']], '')}</select></div></div>
       <div class="fld"><label>Tags (comma separated)</label><input type="text" id="smTags"></div>
@@ -719,7 +721,7 @@ function openMessage(text = '') {
     prev.innerHTML = items.map((m, mi) => {
       const invite = m.kind === 'invite';
       const when = m.when ? (m.when.allDay ? fmtDay(ymd(m.when.start)) : fmtDT(m.when.start)) : '';
-      const whenFld = m.when ? '' : `<div class="two"><div class="fld"><label>Date (not found in the text)</label><input type="date" class="mdate"></div><div class="fld"><label>Start time</label><input type="time" class="mtime" value="09:00"></div></div>`;
+      const whenFld = m.when ? '' : `<div class="two"><div class="fld"><label>Date (not found in the text)</label><input type="date" class="mdate"></div><div class="fld"><label>Start time</label><input type="time" class="mtime" value="09:00"></div></div><div class="row" style="margin:-2px 0 6px"><button type="button" class="btn sm" data-now="1" title="Set the date and time to right now">⏱ Now</button></div>`;
       return `<div class="card" style="margin-bottom:8px" data-mi="${mi}"><div class="row" style="justify-content:space-between"><span class="pill">${invite ? '📅 Meeting' : '✉ Email'}</span><span class="hint">${esc(when)}</span></div>
       <div class="fld"><label>Meeting title</label><input type="text" class="mtitle" value="${esc((invite ? '' : 'Follow up: ') + m.subject)}"></div>${whenFld}
       ${invite ? `<div class="hint">${m.where ? '📍 ' + esc(m.where) + ' · ' : ''}${m.people.length} attendee(s)${m.agenda.length ? ' · agenda found (' + m.agenda.length + ')' : ''}${m.link ? ' · join link found' : ' · no join link found'}</div>
@@ -1282,6 +1284,13 @@ function checkReminders() {
 }
 
 /* ================= events ================= */
+document.addEventListener('click', e => { // "Now" button in the add dialogs: fills the date and time boxes next to it
+  const nb = e.target.closest('[data-now]'); if (!nb) return;
+  const two = nb.closest('.row')?.previousElementSibling; if (!two) return;
+  const d = two.querySelector('input[type=date]'), tm = two.querySelector('input[type=time]'), n = new Date(); if (!d || !tm) return;
+  d.value = ymd(n); tm.value = `${p2(n.getHours())}:${p2(n.getMinutes())}`;
+  [d, tm].forEach(i => { i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); });
+});
 document.addEventListener('click', e => {
   const t = e.target;
   const done = t.closest('[data-done]'); if (done) { e.stopPropagation(); toggleDone(done.dataset.done); return; }
@@ -1297,6 +1306,7 @@ function doAct(a, id) {
   if (a === 'closedrawer') closeDrawer();
   else if (a === 'deltask') deleteTask(id);
   else if (a === 'myday') { const x = byId(id); x.myDay = !x.myDay; touch(x); commit(); }
+  else if (a === 'duenow') { const x = byId(openId); if (!x || x.ce) return; const n = new Date(); x.due = ymd(n); x.time = `${p2(n.getHours())}:${p2(n.getMinutes())}`; x.remind = null; touch(x); commit(); toast('Set to now'); } // no reminder: it is already "now"
   else if (a === 'addprep') { const x = byId(id); if (x.ce) return; x.steps = db.prefs.steps.map(s => ({ t: s, done: false })); touch(x); commit(); }
   else if (a === 'newlist') askName('New list', '', v => { const l = { id: uid(), name: v, color: COLORS[lists().length % COLORS.length], updated: Date.now() }; db.lists.push(l); commit(); navTo('list/' + l.id); });
   else if (a === 'renlist') { if (listById(id).cal) return toast('Calendar lists can’t be renamed here'); askName('Rename list', listById(id).name, v => { const l = listById(id); l.name = v; l.updated = Date.now(); commit(); }); }
