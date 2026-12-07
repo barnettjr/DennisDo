@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.06-o'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.06-p'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -207,7 +207,7 @@ function renderView() {
     h = `<h2 class="vt">All tasks</h2>` + lists().map(l => group(`<span style="color:${l.color}">●</span> ${esc(l.name)}`, open.filter(t => t.list === l.id).sort(byDue))).join('') + (open.length ? '' : '<div class="empty">No open tasks 🎉</div>');
   } else if (r === 'list') {
     const l = listById(arg), items = live().filter(t => t.list === l.id);
-    h = `<h2 class="vt" style="color:${l.color}">${esc(l.name)}</h2><p class="sub"><button class="btn sm" data-act="renlist" data-id="${l.id}">Rename</button> <button class="btn sm danger" data-act="dellist" data-id="${l.id}">Delete list</button></p><label class="hint" style="display:flex;gap:8px;align-items:center;margin:-4px 0 10px"><input type="checkbox" id="l-rep" data-id="${l.id}" ${l.noReport ? '' : 'checked'}> Include this list in the Weekly report (untick for personal lists)</label>` +
+    h = `<h2 class="vt" style="color:${l.color}">${esc(l.name)}</h2><p class="sub">${l.cal ? `<span class="hint">📅 Google Calendar list${l.ro ? ' · read-only' : ''} — it can’t be renamed or deleted here. To stop showing it, untick it in Settings → Google Calendar.</span>` : `<button class="btn sm" data-act="renlist" data-id="${l.id}">Rename</button> <button class="btn sm danger" data-act="dellist" data-id="${l.id}">Delete list</button>`}</p><label class="hint" style="display:flex;gap:8px;align-items:center;margin:-4px 0 10px"><input type="checkbox" id="l-rep" data-id="${l.id}" ${l.noReport ? '' : 'checked'}> Include this list in the Weekly report (untick for personal lists)</label>` +
       group('Open', items.filter(t => !t.done).sort(byDue)) + group('Completed', items.filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 30)) + (items.length ? '' : '<div class="empty">Empty list. Add a task above — it lands here when you add <code>#' + esc(l.name) + '</code>.</div>');
   } else if (r === 'done') {
     const items = live().filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 300), days = [];
@@ -642,7 +642,7 @@ function settingsChange(e) {
     const c = (settings.calList || [])[+id.slice(3)]; if (!c) return;
     const sel = new Set(db.prefs.calSel || []); e.target.checked ? sel.add(c.id) : sel.delete(c.id);
     db.prefs.calSel = [...sel]; db.prefs.updated = Date.now();
-    const l = db.lists.find(x => x.cal === c.id); if (l && l.deleted && e.target.checked) { l.deleted = false; l.updated = Date.now(); }
+    
     commit(); toast(e.target.checked ? 'Importing “' + c.name + '” on the next sync' : 'Stopped importing “' + c.name + '” (items already imported stay)'); return;
   }
   if (id === 's-client') { settings.clientId = e.target.value.trim(); saveSettings(); }
@@ -1005,7 +1005,8 @@ async function syncCalIn() {
     let l = db.lists.find(x => x.cal === cal.id);
     if (!l) { l = { id: uid(), name: cal.primary ? 'Calendar' : cal.name, color: cal.color || COLORS[lists().length % COLORS.length], updated: now, cal: cal.id, noReport: !cal.primary }; db.lists.push(l); changed = true; }
     if (l.ro !== cal.ro) { l.ro = cal.ro; l.updated = now; changed = true; }
-    if (l.deleted) continue; // you deleted that list here: stop importing it (tick the calendar again in Settings to bring it back)
+    const nm = cal.primary ? 'Calendar' : cal.name; if (l.name !== nm) { l.name = nm; l.updated = now; changed = true; } // the name follows Google
+    if (l.deleted) { l.deleted = false; l.updated = now; changed = true; } // calendar lists can't be deleted; unticking the calendar is how you stop it
     let pt = '', pages = 0;
     do {
       const j = await calGet(`/calendars/${encodeURIComponent(cal.id)}/events?singleEvents=true&showDeleted=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(tMin)}&timeMax=${encodeURIComponent(tMax)}${pt ? '&pageToken=' + encodeURIComponent(pt) : ''}`);
@@ -1084,10 +1085,11 @@ function doAct(a, id) {
   else if (a === 'myday') { const x = byId(id); x.myDay = !x.myDay; touch(x); commit(); }
   else if (a === 'addprep') { const x = byId(id); if (isRO(x)) return; x.steps = db.prefs.steps.map(s => ({ t: s, done: false })); touch(x); commit(); }
   else if (a === 'newlist') askName('New list', '', v => { const l = { id: uid(), name: v, color: COLORS[lists().length % COLORS.length], updated: Date.now() }; db.lists.push(l); commit(); navTo('list/' + l.id); });
-  else if (a === 'renlist') askName('Rename list', listById(id).name, v => { const l = listById(id); l.name = v; l.updated = Date.now(); commit(); });
+  else if (a === 'renlist') { if (listById(id).cal) return toast('Calendar lists can’t be renamed here'); askName('Rename list', listById(id).name, v => { const l = listById(id); l.name = v; l.updated = Date.now(); commit(); }); }
   else if (a === 'dellist') {
     if (lists().length < 2) return toast('Keep at least one list');
     const l = listById(id), n = live().filter(t => t.list === l.id).length;
+    if (l.cal) return toast('Calendar lists can’t be deleted here — untick the calendar in Settings instead');
     if (!confirm(`Delete “${l.name}”${n ? ` and its ${n} task(s)` : ''}?`)) return;
     live().filter(t => t.list === l.id).forEach(t => { t.deleted = true; touch(t); }); l.deleted = true; l.updated = Date.now(); commit(); navTo('dash');
   } else if (a === 'clearDone') { if (!confirm('Delete all completed tasks?')) return; live().filter(t => t.done).forEach(t => { t.deleted = true; touch(t); }); commit(); }
@@ -1188,6 +1190,8 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
   window.__dd = { get db() { return db; }, P, addTasks, merge };
 })();
 })();
+
+/* t12 marker */
 
 /* t12 marker */
 
