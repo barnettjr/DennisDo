@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.06-p'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.06-q'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -385,7 +385,7 @@ function viewLists() {
 function syncCard() {
   const ago = ms => { if (!ms) return 'never'; const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
   if (!settings.clientId || !settings.gConnected) return `<div class="card sync" data-go="settings"><div class="row" style="justify-content:space-between"><span><b>☁ Not syncing</b> <span class="hint">— this device only</span></span><button class="btn sm pri" data-go="settings">Set up sync</button></div></div>`;
-  const row = (name, on, last, err) => `<div class="srow ${err ? 'bad' : on ? 'ok' : 'off'}" data-go="settings"><span class="sdot">${err ? '⚠' : on ? '✓' : '–'}</span><span class="sname">${name}</span><span class="sinfo">${err ? esc(err.length > 90 ? err.slice(0, 87) + '…' : err) : on ? (syncing ? 'syncing…' : ago(last)) : 'off'}</span></div>`;
+  const row = (name, on, last, err) => `<div class="srow ${err ? 'bad' : on ? 'ok' : 'off'}" data-go="settings"><span class="sdot">${err ? '⚠' : on ? '✓' : '–'}</span><span class="sname">${name}</span><span class="sinfo">${err ? esc(err.length > 160 ? err.slice(0, 157) + '…' : err) : on ? (syncing ? 'syncing…' : ago(last)) : 'off'}</span></div>`;
   return `<div class="card sync"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>☁ Sync</b><button class="btn sm" data-act="syncnow" ${syncing ? 'disabled' : ''}>${syncing ? 'Syncing…' : 'Sync now'}</button></div>
     ${row('Google Drive', true, settings.driveLast || settings.lastSync, settings.driveErr)}
     ${row('Google Calendar', !!settings.calendar, settings.calLast, settings.calErr)}
@@ -765,16 +765,17 @@ function renderSync(err) {
 /* ---- Google Calendar mirror: one deterministic event per reminder task ---- */
 const calId = t => 'dd' + t.id; // hex only → valid Calendar event id, identical on every device
 const calSig = t => JSON.stringify([t.title, t.due, t.time, t.remind, t.done, t.deleted, !!t.meeting, db.prefs.defaultTime]);
+async function calWhy(r) { let j = {}; try { j = await r.json(); } catch {} const e = j.error || {}; return { reason: ((e.errors || [])[0] || {}).reason || e.status || '', msg: e.message || '' }; }
 async function syncCalendar() {
   const map = jget(LS_CAL, {}), base = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-  let n = 0;
+  let n = 0, calStop = '';
   for (const t of db.tasks) {
     if (n >= 40) break;
     const want = !t.done && !t.deleted && t.due && t.remind != null;
     const sig = want ? calSig(t) : 'none';
     if (map[t.id] === sig) continue;
     if (!want) {
-      if (map[t.id] && map[t.id] !== 'none') await gfetch(`${base}/${calId(t)}`, { method: 'DELETE' });
+      if (map[t.id] && map[t.id] !== 'none') { await gfetch(`${base}/${calId(t)}`, { method: 'DELETE' }); await new Promise(r => setTimeout(r, 120)); }
       map[t.id] = 'none'; n++; continue;
     }
     const st = dueDT(t), en = new Date(st.getTime() + 15 * 60000), tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -783,9 +784,15 @@ async function syncCalendar() {
       reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: Math.min(t.remind, 40320) }] }, transparency: 'transparent' };
     let r = await gfetch(`${base}/${calId(t)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev) });
     if (r.status === 404) r = await gfetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...ev, id: calId(t) }) });
-    if (r.ok) { map[t.id] = sig; n++; } else if (r.status === 403 || r.status === 401) throw new Error('Calendar access denied — enable the Calendar API / re-connect');
+    if (r.ok) { map[t.id] = sig; n++; await new Promise(r => setTimeout(r, 120)); }
+    else if (r.status === 403 || r.status === 401 || r.status === 429) {
+      const w = await calWhy(r);
+      if (r.status === 429 || /rate|quota|limit/i.test(w.reason + ' ' + w.msg)) { calStop = 'Google Calendar is busy (rate limit). The rest will sync automatically in a few minutes.'; break; }
+      calStop = 'Google Calendar refused a reminder' + (w.msg || w.reason ? ': ' + (w.msg || w.reason) : ' (' + r.status + ')') + '. Check the Calendar API is enabled, and when approving permissions tick every box (re-connect on this device).'; break;
+    }
   }
   LSX.setItem(LS_CAL, JSON.stringify(map));
+  if (calStop) throw new Error(calStop);
 }
 
 /* ================= Google Tasks two-way sync ================= */
@@ -1190,6 +1197,8 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
   window.__dd = { get db() { return db; }, P, addTasks, merge };
 })();
 })();
+
+/* t12 marker */
 
 /* t12 marker */
 
