@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.06-g'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.06-h'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -513,11 +513,11 @@ function openMessage(text = '') {
   $('#msgCancel', d).onclick = () => d.close();
   $('#msgPaste', d).onclick = async () => { try { ta.value = await navigator.clipboard.readText(); parse(); } catch { toast('Clipboard blocked — paste with Ctrl/⌘+V'); } };
   $('#icsFile', d).onchange = async e => { const f = e.target.files[0]; if (!f) return; ta.value = await f.text(); parse(); };
-  addBtn.onclick = () => {
+  addBtn.onclick = () => { try {
     let n = 0;
     items.forEach((m, mi) => {
       const box = $(`[data-mi="${mi}"]`, d), title = $('.mtitle', box).value.trim() || m.subject, invite = m.kind === 'invite';
-      const extra = { notes: invite ? '' : `From: ${m.from.replace(/<[^>]*>/g, '').trim()}\n\n${m.body}`.trim(), source: invite ? 'Meeting invite' : 'Email: ' + m.subject };
+      const extra = { notes: invite ? '' : `From: ${(m.from || '').replace(/<[^>]*>/g, '').trim()}\n\n${m.body}`.trim(), source: invite ? 'Meeting invite' : 'Email: ' + m.subject };
       if (invite) {
         extra.meeting = { start: m.when.start.toISOString(), end: m.when.end ? m.when.end.toISOString() : '', allDay: m.when.allDay, where: m.where, link: m.link, organizer: m.organizer, attendees: m.people, agenda: m.agenda };
         if ($('.mprep', box)?.checked) extra.steps = db.prefs.steps.map(s => ({ t: s, done: false }));
@@ -528,7 +528,7 @@ function openMessage(text = '') {
       $$('.mact', box).forEach(cb => { if (!cb.checked) return; const txt = $(`.mactt[data-ai="${cb.dataset.ai}"]`, box).value; const pl = P.parseLine(txt); pl.source = ''; pl.extra = { source: invite ? 'Meeting: ' + m.subject : 'Email: ' + m.subject }; addTasks([pl]); n++; });
     });
     d.close(); toast(`Added ${n} task${n > 1 ? 's' : ''}`);
-  };
+  } catch (err) { console.warn(err); toast('Couldn’t add that: ' + err.message); } };
 }
 function askName(title, val, cb) {
   const d = modal(`<h2>${esc(title)}</h2><input id="nm" class="fld" style="border:1px solid var(--line);border-radius:9px;padding:9px" value="${esc(val)}"><div class="row" style="justify-content:flex-end"><button class="btn" id="c">Cancel</button><button class="btn pri" id="o">Save</button></div>`);
@@ -715,7 +715,12 @@ const gtNorm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const gtStamp = x => Date.parse((x && x.updated) || '') || 0;
 async function gtReq(method, path, body) {
   const r = await gfetch(GT + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
-  if (r.status === 401 || r.status === 403) throw new Error('Google Tasks access denied — enable the Google Tasks API in your Google project, then press Reconnect');
+  if (r.status === 401 || r.status === 403) {
+    let raw = ''; try { raw = await r.text(); } catch {}
+    if (/SERVICE_DISABLED|has not been used|is disabled/i.test(raw)) throw new Error('The Google Tasks API is not enabled in your Google project. Console → APIs & Services → Library → Google Tasks API → Enable, wait a minute, then Sync now.');
+    if (/SCOPE_INSUFFICIENT|insufficient/i.test(raw)) throw new Error('Google didn’t grant the Tasks permission. Add the …/auth/tasks scope on the OAuth consent screen (Data access), then turn Google Tasks sync off and on again and approve it.');
+    throw new Error('Google Tasks refused access (' + r.status + '). Check the Tasks API is enabled and the tasks scope is on the consent screen, then turn the switch off and on again.');
+  }
   if (r.status === 404 || r.status === 410) return null;
   if (!r.ok) throw new Error('Google Tasks error ' + r.status);
   return r.status === 204 ? {} : r.json();

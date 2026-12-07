@@ -163,12 +163,12 @@
     const lines = text.split('\n');
     const h = {};
     const bodyLines = [];
-    const HDR = /^\s*(From|To|Cc|Subject|Sent|Date|When|Where|Location|Start|End|Required|Optional|Organizer|Attendees|Time)\s*:\s*(.*)$/i;
+    const HDR = /^\s*(From|To|Cc|Subject|Sent|Date|When|Where|Location|Start|End|Required(?:\s+Attendees)?|Optional(?:\s+Attendees)?|Organizer|Attendees|Time)\s*:\s*(.*)$/i;
     let inHeader = true;
     lines.forEach(l => {
       const m = l.match(HDR);
-      if (m && (inHeader || /^(when|where|location|start|end|required|optional|organizer)$/i.test(m[1]))) {
-        const k = m[1].toLowerCase(); if (!(k in h)) h[k] = m[2].trim(); else if (/to|cc|required|optional/.test(k)) h[k] += '; ' + m[2].trim();
+      if (m && (inHeader || /^(when|where|location|start|end|required|optional|organizer)/i.test(m[1]))) {
+        const k = m[1].toLowerCase().replace(/\s+attendees$/, ''); if (!(k in h)) h[k] = m[2].trim(); else if (/to|cc|required|optional/.test(k)) h[k] += '; ' + m[2].trim();
       } else { if (l.trim()) inHeader = false; bodyLines.push(l); }
     });
     const body = bodyLines.join('\n').trim();
@@ -187,7 +187,14 @@
       when = parseDateTimeText(h.when || h.start, now);
       if (when && h.end && !when.end) { const e = parseDateTimeText(h.end, now); if (e) when.end = e.start; }
     }
-    const isInvite = !!when || (MEET_RE.test(text) && /\b(meeting|invite|invitation|calendar|join)\b/i.test(text));
+    if (!when) { // no When:/Start: header — look for a date+time line anywhere near the top (e.g. a forwarded Teams invite)
+      for (const l of lines.slice(0, 40)) {
+        if (/^\s*(from|to|cc|sent|date|subject)\s*:/i.test(l)) continue;
+        if (!/\d{1,2}:\d{2}|\d\s?(am|pm)\b/i.test(l) || !/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun|\d{1,2}\/\d{1,2})/i.test(l)) continue;
+        const w = parseDateTimeText(l.replace(/^[^:]{0,20}:\s+(?=[A-Za-z]{3,9},?\s)/, ''), now); if (w) { when = w; break; }
+      }
+    }
+    const isInvite = !!when || false;
     const sent = !isInvite ? parseDateTimeText(h.sent || h.date, now) : null;
 
     // agenda
