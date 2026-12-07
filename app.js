@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.07-g'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.07-h'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -1041,22 +1041,23 @@ async function syncGTasks() {
   const liveKids = g => (kidsOf.get(g.id) || []).filter(k => !k.deleted);
 
   const pushSteps = async (t, g, lg) => {
-    let st = 0; const kids = liveKids(g), have = new Map(kids.map(k => [k.id, k])), seen = new Set();
+    let st = 0, prev = ''; const kids = liveKids(g), have = new Map(kids.map(k => [k.id, k])), seen = new Set();
+    const pq = () => `parent=${g.id}${prev ? '&previous=' + prev : ''}`; // Google puts a new subtask at the TOP unless told where; "previous" keeps the steps in order
     for (const s of t.steps) {
       const k = s.g && have.get(s.g);
       if (k) {
-        seen.add(k.id);
+        seen.add(k.id); prev = k.id;
         if (k.title !== s.t || (k.status === 'completed') !== !!s.done) { const r = await w('PATCH', `/lists/${lg}/tasks/${k.id}`, { title: s.t || '(step)', status: s.done ? 'completed' : 'needsAction', ...(s.done ? {} : { completed: null }) }); if (r) st = Math.max(st, gtStamp(r)); }
       } else {
         const fl = s.g && gById.get(s.g);
         if (fl && !fl.deleted && !fl.parent) { // this step already exists in Google but as a plain task: put it back under its task
-          const m = await w('POST', `/lists/${lg}/tasks/${fl.id}/move?parent=${g.id}`); if (m) st = Math.max(st, gtStamp(m));
-          continue;
+          const m = await w('POST', `/lists/${lg}/tasks/${fl.id}/move?${pq()}`); if (m) st = Math.max(st, gtStamp(m));
+          prev = fl.id; continue;
         }
-        let r = await w('POST', `/lists/${lg}/tasks?parent=${g.id}`, { title: s.t || '(step)', status: s.done ? 'completed' : 'needsAction' });
+        let r = await w('POST', `/lists/${lg}/tasks?${pq()}`, { title: s.t || '(step)', status: s.done ? 'completed' : 'needsAction' });
         if (r && r.id) {
-          if (!r.parent) { const m = await w('POST', `/lists/${lg}/tasks/${r.id}/move?parent=${g.id}`); if (m) r = m; } // make sure it is really a subtask
-          s.g = r.id; st = Math.max(st, gtStamp(r));
+          if (!r.parent) { const m = await w('POST', `/lists/${lg}/tasks/${r.id}/move?${pq()}`); if (m) r = m; } // make sure it is really a subtask
+          s.g = r.id; prev = r.id; st = Math.max(st, gtStamp(r));
         }
       }
     }
