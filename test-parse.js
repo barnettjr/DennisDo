@@ -85,5 +85,25 @@ eq('outline notes', ol[0].notes, 'Org time\n- a bullet inside the note\n\nSecond
 eq('outline task2', [ol[1].due, ol[1].priority, ol[1].notes, ol[1].steps.length], ['2026-12-07', 2, 'plain indented note', 0]);
 eq('outline due', ol[0].due, '2026-12-07');
 const ol2 = P.parseOutline('   A\n     - s1\n   B', now); eq('dedent', [ol2.length, ol2[0].steps.length], [2, 1]);
+
+// smart add
+const sm = P.parseSmart(`From: Jane Doe <j@x.com>
+Sent: Friday, December 4, 2026 3:12 PM
+Subject: RE: Calibration report - action needed
+
+Hi Dennis,
+Please send comments by Friday 12/11 at 3pm. Urgent. Ref INC0123456.
+- Check table
+- [x] Sign sheet
+Thanks,
+Jane`, now, { lists: [{ id: 'w', name: 'Work' }], tasks: [{ title: 'calibration report review', list: 'w' }] });
+eq('smart title', sm.title, 'Calibration report - action needed');
+eq('smart due/time/pri', [sm.due, sm.time, sm.priority], ['2026-12-11', '15:00', 3]);
+eq('smart steps', sm.steps, [{ t: 'Check table', done: false }, { t: 'Sign sheet', done: true }]);
+eq('smart ref + list', [sm.refs, sm.listGuess && sm.listGuess.id], [['INC0123456'], 'w']);
+eq('smart ignores Sent date', P.parseSmart('Subject: Hello\nSent: Friday, December 4, 2026 3:12 PM\n\nCall Bob', now).due, '');
+eq('smart chat', P.parseSmart('Jane Doe  10:32 AM\nCan you send the vendor list before end of day tomorrow?', now).due, '2026-12-07');
+eq('ocr clean', P.cleanOCR('| Buy milk |\n« Call Bob\nINCO123456 x'), 'Buy milk\n- Call Bob\nINC0123456 x');
+eq('ocr clean ref', P.cleanOCR('Ref INCO123456'), 'Ref INC0123456');
 console.log(fails ? fails + ' FAILED' : 'all parser tests passed');
 process.exit(fails ? 1 : 0);

@@ -266,6 +266,131 @@
     });
   }
 
-  const api = { parseLine, parseOutline, parseMessage, parseICS, parseDateTimeText, ymd, addDays, sod, nextWd };
+  /* ---------- smart task from a pasted block of text / OCR'd screenshot ---------- */
+  const BUL = /^(?:[-*•▪◦●○☐□☑✓]|\d{1,2}[.)]|\[[ xX]?\])\s+/;
+  const HDR = /^(from|to|cc|bcc|sent|date|subject|importance|attachments?|reply-to)\s*:\s*(.*)$/i;
+  const GREET = /^(hi|hello|hey|dear|good (morning|afternoon|evening)|greetings|thanks?|thank you|regards|best|cheers|sincerely|kind regards|best regards)\b[^.!?]{0,40}[,.!]?$/i;
+  const STOP = new Set('the and for with that this from have will your you are was were not but can all any our out has had been about into over than then them they their what when where which would could should there here also just more some very please need needs'.split(' '));
+
+  // Tidy text that came out of OCR: stray bullets, pipes, smart quotes, noise lines.
+  function cleanOCR(text) {
+    return String(text || '').replace(/\r/g, '').split('\n').map(l => {
+      l = l.replace(/[ \t]+/g, ' ').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").trim();
+      l = l.replace(/^[|¦]\s*/, '').replace(/\s*[|¦]$/, '');
+      l = l.replace(/^[eo©®«»*•·●○▪■¢€£§]\s+(?=\S)/, '- ');
+      l = l.replace(/\b(INC|REQ|RITM|CHG|PO|TKT|WO)([O0]\d{5,})\b/g, (m, a, b) => a + b.replace(/O/g, '0')); // OCR reads 0 as O
+      return l;
+    }).filter(l => l.length > 1 && /[A-Za-z0-9]/.test(l)).join('\n');
+  }
+
+  function guessList(text, ctx) {
+    ctx = ctx || {}; const lists = (ctx.lists || []).filter(l => !l.cal && !l.deleted); if (!lists.length) return null;
+    const words = [...new Set((String(text).toLowerCase().match(/[a-z][a-z0-9'-]{3,}/g) || []).filter(w => !STOP.has(w)))];
+    const lc = ' ' + String(text).toLowerCase() + ' ';
+    let best = null;
+    for (const l of lists) {
+      let score = 0, why = '';
+      const nm = l.name.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+      if (nm.length >= 3 && new RegExp('\\b' + nm.replace(/\s+/g, '\\s+') + '\\b').test(lc)) { score += 4; why = 'mentions “' + l.name + '”'; }
+      const hit = new Set();
+      for (const t of ctx.tasks || []) if (t.list === l.id && !t.deleted) { const tw = (t.title || '').toLowerCase(); for (const w of words) if (tw.includes(w)) hit.add(w); }
+      if (hit.size) { score += Math.min(hit.size, 4); if (!why) why = 'similar to tasks in it (' + [...hit].slice(0, 3).join(', ') + ')'; }
+      if (score && (!best || score > best.score)) best = { id: l.id, score, why };
+    }
+    return best && best.score >= 2 ? best : null;
+  }
+
+  function parseSmart(text, now, ctx) {
+    now = now || new Date(); const today = sod(now);
+    const all = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim());
+    const lines = all.filter(Boolean);
+    const out = { title: '', notes: '', due: '', time: '', priority: 0, repeat: '', tags: [], steps: [], listName: '', refs: [], links: [], chips: [], from: '', subject: '' };
+    if (!lines.length) return out;
+
+    // 1. email / chat headers
+    const hdr = {}, bodyIdx = [];
+    lines.forEach((l, i) => { const m = l.match(HDR); if (m && !hdr[m[1].toLowerCase()] && i < 14) hdr[m[1].toLowerCase()] = m[2].trim(); else bodyIdx.push(i); });
+    let body = bodyIdx.map(i => lines[i]);
+    // chat style "Jane Doe  10:32 AM" / "Jane Doe 12/5/2026 3:04 PM" header lines
+    const chatHdr = l => /^[A-Z][\w.'-]+(?: [A-Z][\w.'-]+){0,3}\s+(?:\d{1,2}:\d{2}\s*(?:AM|PM)?|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?(?:,?\s+\d{1,2}:\d{2}\s*(?:AM|PM)?)?|(?:Today|Yesterday)(?: at \d{1,2}:\d{2}\s*(?:AM|PM)?)?)$/i.test(l) && l.length < 60;
+    let from = hdr.from || '';
+    if (!from && body.length && chatHdr(body[0])) { from = body[0].replace(/\s+(?:\d.*|today.*|yesterday.*)$/i, ''); body = body.slice(1); }
+    out.from = from.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+    // quoted reply history is context, not the task
+    let cut = body.findIndex(l => /^(on .{6,80} wrote:|-{2,}\s*original message\s*-{2,}|_{5,}|from:\s.+)$/i.test(l));
+    const quoted = cut > 0 ? body.slice(cut) : []; if (cut > 0) body = body.slice(0, cut);
+
+    // 2. title
+    out.subject = (hdr.subject || '').replace(/^\s*((re|fw|fwd)\s*:\s*|\[external\]\s*)+/i, '').trim();
+    const isGreet = l => GREET.test(l);
+    let titleLine = out.subject, titleIdx = -1;
+    if (!titleLine) {
+      titleIdx = body.findIndex(l => !isGreet(l) && !BUL.test(l) && l.length > 2);
+      if (titleIdx < 0) titleIdx = body.findIndex(l => l.length > 2);
+      titleLine = titleIdx >= 0 ? body[titleIdx] : (body[0] || '');
+    }
+    let rest = body.filter((l, i) => i !== titleIdx);
+    // 3. steps: bullets / checkboxes / numbered lines (need two or more)
+    const bulIdx = []; rest.forEach((l, i) => { if (BUL.test(l)) bulIdx.push(i); });
+    if (bulIdx.length >= 2) {
+      out.steps = bulIdx.map(i => { const l = rest[i], done = /^(?:[-*•▪◦●○]\s+)?(?:\[[xX]\]|[☑✓])/.test(l); return { t: l.replace(BUL, '').replace(/^(?:\[[ xX]?\]|[☐□☑✓])\s*/, '').trim(), done }; }).filter(s => s.t);
+      const set = new Set(bulIdx); rest = rest.filter((l, i) => !set.has(i));
+    } else if (!out.subject && titleIdx >= 0 && BUL.test(titleLine)) titleLine = titleLine.replace(BUL, '');
+    rest = rest.filter(l => !isGreet(l));
+    rest = rest.filter(l => { if (l.length > 40) return true; const r = parseLine(l, now); return !(r.title === '' || (!r.title.replace(/\b(?:every|each)\b/gi, '').trim())) || !(r.due || r.repeat); }); // a line that is only a date / repeat phrase has been absorbed
+
+    // 4. due date / time / priority / repeat — look at deadline-ish lines first, then the title, then everything else
+    const KW = /\b(due|deadline|by|before|until|no later than|not later than|expires?|needed|needs? to be|eod|cob|end of (?:the )?(?:day|week|month)|asap|on or before)\b/i;
+    const cands = [];
+    [...rest.filter(l => KW.test(l)), ...body.filter(l => KW.test(l) && !BUL.test(l)), titleLine, out.subject, ...rest].forEach(l => { if (l && !cands.includes(l)) cands.push(l); });
+    let found = null;
+    for (const l of cands) {
+      if (HDR.test(l)) continue;
+      const r = parseLine(l.replace(BUL, ''), now);
+      if (r.due && (r.due >= ymd(today) || KW.test(l))) { found = r; break; }
+    }
+    const tl = parseLine(titleLine.replace(BUL, ''), now);
+    if (found) { out.due = found.due; out.time = found.time; if (found.repeat) out.repeat = found.repeat; }
+    const whole = lines.join(' ');
+    if (!out.repeat) { const rr = parseLine((cands.find(l => /\bevery\b|\bdaily\b|\bweekly\b|\bmonthly\b/i.test(l)) || '').replace(BUL, ''), now); if (rr.repeat) out.repeat = rr.repeat; }
+    if (/\b(?:eod|cob|end of (?:the )?day)\b/i.test(whole) && !out.time) { out.time = '17:00'; if (!out.due) out.due = ymd(today); }
+    if (!out.due && /\basap\b|\bimmediately\b|\bright away\b/i.test(whole)) out.due = ymd(today);
+    out.priority = tl.priority || (/\b(urgent|asap|critical|immediately|time[- ]sensitive|top priority)\b/i.test(whole) ? 3 : /\b(high priority|important|priority)\b/i.test(whole) ? 2 : 0);
+    out.tags = tl.tags.slice();
+    out.listName = tl.listName || '';
+    out.title = ((titleLine.length <= 60 ? tl.title : '') || titleLine).replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').replace(/^["'\s]+|["'\s]+$/g, '');
+    if (!out.title) out.title = titleLine || 'New task';
+
+    // 5. references and links
+    const refs = new Set((whole.match(/\b[A-Z]{2,10}-\d{1,7}\b|\bINC\d{6,}\b|\b(?:PO|RFQ|REQ|CASE|TKT|WO)[#\s-]?\d{3,}\b|#\d{5,}\b/g) || []).map(x => x.trim()));
+    out.refs = [...refs].slice(0, 6);
+    out.links = [...new Set((whole.match(/https?:\/\/[^\s<>")\]]+/g) || []).map(u => u.replace(/[.,;]+$/, '')))].slice(0, 6);
+
+    // 6. long title: keep it short, the full line goes to the notes
+    let longTitle = '';
+    if (out.title.length > 110) { longTitle = out.title; const cutAt = out.title.slice(0, 110).search(/[.!?;:,]\s[^.!?;:,]*$/); out.title = (cutAt > 40 ? out.title.slice(0, cutAt) : out.title.slice(0, out.title.slice(0, 100).lastIndexOf(' '))).trim() + '…'; }
+
+    // 7. notes
+    const nl = [];
+    if (out.from) nl.push('From: ' + out.from + (hdr.sent || hdr.date ? ' · ' + (hdr.sent || hdr.date) : ''));
+    if (hdr.to) nl.push('To: ' + hdr.to.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 160));
+    if (longTitle) nl.push(longTitle);
+    nl.push(...rest);
+    if (quoted.length) nl.push('', '— earlier in the thread —', ...quoted.slice(0, 12));
+    out.notes = nl.join('\n').trim().slice(0, 4000);
+
+    // 8. what we found (shown to the person)
+    if (out.due) out.chips.push('📅 due ' + out.due + (out.time ? ' ' + out.time : ''));
+    if (out.priority) out.chips.push(['', 'low', 'medium', 'high'][out.priority] + ' priority');
+    if (out.repeat) out.chips.push('⟳ ' + out.repeat);
+    if (out.steps.length) out.chips.push('☑ ' + out.steps.length + ' steps');
+    if (out.refs.length) out.chips.push('# ' + out.refs.slice(0, 3).join(', '));
+    if (out.links.length) out.chips.push('🔗 ' + out.links.length + ' link' + (out.links.length > 1 ? 's' : ''));
+    if (out.from) out.chips.push('✉ from ' + out.from);
+    const g = guessList(whole, ctx); if (g) { out.listGuess = g; out.chips.push('list: ' + g.why); }
+    return out;
+  }
+
+  const api = { parseSmart, guessList, cleanOCR, parseLine, parseOutline, parseMessage, parseICS, parseDateTimeText, ymd, addDays, sod, nextWd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DD_Parse = api;
 })(typeof window !== 'undefined' ? window : globalThis);

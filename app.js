@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.06-q'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.07-c'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -546,6 +546,131 @@ function openBulk(text = '') {
   $('#bulkCancel', d).onclick = () => d.close();
   $('#bulkPaste', d).onclick = async () => { try { ta.value = await navigator.clipboard.readText(); upd(); } catch { toast('Clipboard blocked — paste with Ctrl/⌘+V'); } };
   $('#bulkAdd', d).onclick = () => { if (!parsed.length) return; const made = addTasks(parsed, { list: $('#bulkList', d).value }); d.close(); toast(`Added ${made.length} task${made.length > 1 ? 's' : ''}`); };
+}
+/* ---------- smart add: pasted text or a screenshot -> one task, with an editable preview ---------- */
+let tessP = null;
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  return tessP || (tessP = new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    s.onload = () => res(window.Tesseract); s.onerror = () => { tessP = null; rej(new Error('offline')); }; document.head.appendChild(s);
+  }));
+}
+// Make a screenshot easier to read: scale to a good size, greyscale, flip dark-mode screenshots to dark-on-light.
+async function prepImage(file) {
+  const bmp = await createImageBitmap(file);
+  let sc = 1; if (bmp.width < 1500) sc = Math.min(3, 1500 / bmp.width); else if (bmp.width > 2800) sc = 2800 / bmp.width;
+  const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc);
+  const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(bmp, 0, 0, cv.width, cv.height);
+  const im = cx.getImageData(0, 0, cv.width, cv.height), d = im.data; let sum = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) { const g = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114); d[i] = d[i + 1] = d[i + 2] = g; if (i % 64 === 0) { sum += g; n++; } }
+  if (sum / n < 110) for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 255 - d[i];
+  cx.putImageData(im, 0, 0); return cv;
+}
+// The reader comes from a public CDN. If the first source stalls (blocked network, slow proxy), try a second host before giving up.
+const OCR_SOURCES = [
+  {},
+  { workerPath: 'https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js', corePath: 'https://unpkg.com/tesseract.js-core@5', langPath: 'https://unpkg.com/@tesseract.js-data/eng@1.0.0/4.0.0_best_int' }
+];
+async function ocrImage(file, onProgress) {
+  const T = await loadTesseract(); if (!T || !T.createWorker) throw new Error('offline'); const cv = await prepImage(file);
+  let lastErr;
+  for (let i = 0; i < OCR_SOURCES.length; i++) {
+    let w = null, stallTimer, mark = Date.now();
+    const ping = m => { mark = Date.now(); onProgress && onProgress({ ...m, src: i }); };
+    try {
+      const stalled = new Promise((_, rej) => { const chk = () => { if (Date.now() - mark > (window.__ocrStall || 30000)) rej(new Error('stall')); else stallTimer = setTimeout(chk, 1000); }; stallTimer = setTimeout(chk, 1000); });
+      const run = (async () => { w = await T.createWorker('eng', 1, { ...OCR_SOURCES[i], logger: ping }); const r = await w.recognize(cv); return r.data.text || ''; })();
+      run.catch(() => {}); // avoid an unhandled rejection if the stall wins
+      const txt = await Promise.race([run, stalled]); clearTimeout(stallTimer);
+      if (w) w.terminate().catch(() => {}); return txt;
+    } catch (e) { clearTimeout(stallTimer); lastErr = e; if (w) w.terminate().catch(() => {}); console.warn('OCR source ' + i + ' failed:', e); }
+  }
+  throw lastErr || new Error('timeout');
+}
+function openSmart(text = '', defList) {
+  const opts = (arr, v) => arr.map(([k, n]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${n}</option>`).join('');
+  const pickable = lists().filter(l => !l.cal);
+  const d = modal(`<h2>Smart add</h2><p class="hint">Paste text (an email, a Teams or Slack message, notes, a list…) or add a screenshot. I pull out the title, due date and time, priority, steps, reference numbers and the likely list. Change anything below before adding.</p>
+    <div class="row"><button class="btn sm" id="smPaste">Paste from clipboard</button><label class="btn sm">📷 Scan a screenshot<input type="file" id="smFile" accept="image/*" hidden></label></div>
+    <div id="smStat" style="margin:6px 0;font-size:13px;min-height:1.2em"></div>
+    <p class="hint" style="margin:0 0 6px">Tip: on a Mac or iPhone you can also select the text inside a screenshot (Live Text), copy it, and paste it here.</p>
+    <div id="smProg" class="bar" style="display:none"><i style="width:0%"></i></div>
+    <textarea id="smText" placeholder="Paste text here, or paste / drop a screenshot (Ctrl/⌘+V)…" style="min-height:110px"></textarea>
+    <img id="smThumb" alt="" style="display:none;max-height:90px;border-radius:8px;border:1px solid var(--line);margin:4px 0">
+    <div class="hint" id="smChips" style="margin:6px 0"></div>
+    <div class="card" style="padding:12px;margin:6px 0">
+      <div class="fld"><label>Task title</label><input type="text" id="smTitle"></div>
+      <div class="two"><div class="fld"><label>List</label><select id="smList">${pickable.map(l => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select></div>
+        <div class="fld"><label>Priority</label><select id="smPri">${opts([[0, 'None'], [1, 'Low'], [2, 'Medium'], [3, 'High']], 0)}</select></div></div>
+      <div class="two"><div class="fld"><label>Due date</label><input type="date" id="smDue"></div><div class="fld"><label>Time</label><input type="time" id="smTime"></div></div>
+      <div class="two"><div class="fld"><label>Reminder</label><select id="smRem">${opts([['', 'None'], [0, 'At due time'], [5, '5 min before'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before']], db.prefs.remind ?? '')}</select></div>
+        <div class="fld"><label>Repeat</label><select id="smRep">${opts([['', 'Never'], ['daily', 'Daily'], ['weekdays', 'Weekdays'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']], '')}</select></div></div>
+      <div class="fld"><label>Tags (comma separated)</label><input type="text" id="smTags"></div>
+      <div class="fld"><label>Steps (one per line; start with [x] if already done)</label><textarea id="smSteps" rows="3"></textarea></div>
+      <div class="fld"><label>Notes</label><textarea id="smNotes" rows="4"></textarea></div></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="smCancel">Cancel</button><button class="btn pri" id="smAdd" disabled>Add task</button></div>`);
+  const $i = id => $('#' + id, d), ta = $i('smText'), dirty = new Set(), stat = $i('smStat');
+  const normN = x => x.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const setF = (id, v) => { if (!dirty.has(id)) $i(id).value = v; };
+  $i('smList').value = (pickable.find(l => l.id === defList) || pickable[0]).id;
+  ['smTitle', 'smList', 'smPri', 'smDue', 'smTime', 'smRem', 'smRep', 'smTags', 'smSteps', 'smNotes'].forEach(id => $i(id).addEventListener('input', () => { dirty.add(id); $i('smAdd').disabled = !$i('smTitle').value.trim(); autosize($i('smNotes')); }));
+  const upd = () => {
+    const raw = ta.value, r = P.parseSmart(raw, new Date(), { lists: db.lists, tasks: db.tasks });
+    $i('smAdd').disabled = !raw.trim();
+    if (!raw.trim()) { $i('smChips').textContent = ''; return; }
+    setF('smTitle', r.title); setF('smDue', r.due); setF('smTime', r.time); setF('smPri', r.priority); setF('smRep', r.repeat);
+    setF('smTags', r.tags.join(', ')); setF('smSteps', r.steps.map(s => (s.done ? '[x] ' : '') + s.t).join('\n')); setF('smNotes', r.notes);
+    if (r.due && !dirty.has('smRem')) $i('smRem').value = db.prefs.remind ?? '';
+    const byName = r.listName && pickable.find(l => normN(l.name) === normN(r.listName));
+    const g = byName ? { id: byName.id, why: 'you wrote #' + r.listName } : r.listGuess;
+    if (g && !dirty.has('smList') && pickable.some(l => l.id === g.id)) $i('smList').value = g.id;
+    $i('smChips').innerHTML = r.chips.length ? '✨ Found: ' + r.chips.map(c => `<span class="tagchip">${esc(c.replace(/^list: /, 'list ← '))}</span>`).join(' ') : 'No details found — just a title.';
+    autosize($i('smNotes'));
+  };
+  ta.addEventListener('input', upd);
+  const scan = async file => {
+    if (!file) return;
+    const url = URL.createObjectURL(file); $i('smThumb').src = url; $i('smThumb').style.display = 'block';
+    const bar = $i('smProg'); bar.style.display = 'block'; const fill = $('i', bar); fill.style.width = '4%'; stat.style.color = ''; stat.textContent = 'Starting the screenshot reader…';
+    let timer; const t0 = Date.now(); const tick = setInterval(() => { if (stat.dataset.lab) stat.textContent = stat.dataset.lab + ' · ' + Math.round((Date.now() - t0) / 1000) + 's'; }, 1000); stat.dataset.lab = '';
+    try {
+      const txt = await Promise.race([(window.__ocrStub || ocrImage)(file, m => { if (m && typeof m.progress === 'number') { fill.style.width = Math.max(4, Math.round(m.progress * 100)) + '%'; const lab = { 'loading tesseract core': 'Downloading the reader engine', 'initializing tesseract': 'Starting the reader', 'loading language traineddata': 'Downloading English language data', 'initializing api': 'Starting the reader', 'recognizing text': 'Reading text' }[m.status] || m.status; stat.dataset.lab = lab + ' ' + Math.round(m.progress * 100) + '%' + (m.src ? ' (second source)' : '') + (m.status === 'recognizing text' ? '' : ' — first time only, about 9 MB'); stat.textContent = stat.dataset.lab + ' · ' + Math.round((Date.now() - t0) / 1000) + 's'; } }),
+        new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), window.__ocrTimeout || 240000); })]);
+      clearTimeout(timer); clearInterval(tick);
+      const clean = P.cleanOCR(txt);
+      if (!clean.trim()) { stat.textContent = 'I couldn’t find any text in that image.'; }
+      else { ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + clean; stat.textContent = 'Text read from the screenshot — fix anything that looks off.'; upd(); }
+    } catch (e) {
+      clearTimeout(timer); clearInterval(tick); console.warn('OCR failed', e); stat.style.color = 'var(--bad)';
+      stat.textContent = e.message === 'offline' ? '⚠ The screenshot reader couldn’t be downloaded (cdn.jsdelivr.net). You need an internet connection the first time, and it can’t load inside some preview windows or on networks that block it. Paste the text instead, or try again from the installed app.'
+        : (e.message === 'timeout' || e.message === 'stall') ? '⚠ The screenshot reader stopped loading' + (stat.dataset.lab ? ' at “' + stat.dataset.lab.replace(/ — first time.*/, '') + '”' : '') + '. Its files (from cdn.jsdelivr.net and unpkg.com) are probably blocked on this network, by an ad/content blocker, or inside a preview window. Try another network, or paste the text instead.'
+        : '⚠ Couldn’t read that image: ' + (e && e.message || e);
+    }
+    bar.style.display = 'none';
+  };
+  $i('smFile').onchange = e => { scan(e.target.files[0]); e.target.value = ''; };
+  const imgFrom = dt => [...(dt && dt.files || [])].find(f => /^image\//.test(f.type));
+  d.addEventListener('paste', e => { const f = imgFrom(e.clipboardData); if (f) { e.preventDefault(); scan(f); } });
+  d.addEventListener('dragover', e => e.preventDefault());
+  d.addEventListener('drop', e => { const f = imgFrom(e.dataTransfer); if (f) { e.preventDefault(); scan(f); } });
+  $i('smPaste').onclick = async () => {
+    try {
+      if (navigator.clipboard.read) { for (const it of await navigator.clipboard.read()) { const ty = it.types.find(x => x.startsWith('image/')); if (ty) { scan(new File([await it.getType(ty)], 'clip.png', { type: ty })); return; } } }
+      ta.value = await navigator.clipboard.readText(); upd();
+    } catch { toast('Clipboard blocked — paste with Ctrl/⌘+V'); }
+  };
+  $i('smCancel').onclick = () => d.close();
+  $i('smAdd').onclick = () => {
+    const title = $i('smTitle').value.trim(); if (!title) return;
+    const steps = $i('smSteps').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => ({ t: l.replace(/^\[[xX]\]\s*/, ''), done: /^\[[xX]\]/.test(l) }));
+    const due = $i('smDue').value, rem = $i('smRem').value;
+    const made = addTasks([{ title, due, time: due ? $i('smTime').value : '', priority: +$i('smPri').value, repeat: $i('smRep').value, steps, notes: $i('smNotes').value.trim(),
+      tags: $i('smTags').value.split(',').map(x => x.trim().replace(/^@/, '').toLowerCase()).filter(Boolean),
+      extra: { source: 'smart', remind: due ? (rem === '' ? null : +rem) : null } }], { list: $i('smList').value });
+    d.close(); if (made[0]) toast('Added: ' + made[0].title, { label: 'Edit', fn: () => openTask(made[0].id) });
+  };
+  if (text) { ta.value = text; upd(); } ta.focus();
 }
 function openMessage(text = '') {
   const d = modal(`<h2>Add a meeting</h2><p class="hint">In Outlook (Microsoft 365) open the meeting invite, copy it (<b>Ctrl/⌘+A, Ctrl/⌘+C</b>) and paste below. Or drop an Outlook <code>.ics</code> invite file. On Android/desktop you can also use <b>Share → DennisDo</b>.</p>
@@ -1147,6 +1272,7 @@ qa.addEventListener('paste', e => {
 $('#searchBtn').onclick = () => goSearch();
 $('#bulkBtn').onclick = () => openBulk();
 $('#msgBtn').onclick = () => openMessage();
+$('#smartBtn').onclick = () => { const r = route(); openSmart('', r[0] === 'list' ? r[1] : undefined); };
 $('#sync').onclick = () => { if (!settings.clientId || !settings.gConnected) navTo('settings'); else syncNow(true); };
 window.addEventListener('hashchange', () => { const h = location.hash || ''; if (!h.startsWith('#/')) return; const m = h.match(/^#\/task\/(\w+)/); if (m) { if (byId(m[1])) openTask(m[1]); rs(location.pathname + '#/dash'); curHash = '#/dash'; } else curHash = h; render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkReminders(); if (settings.gConnected) syncNow(false); } });
@@ -1197,6 +1323,8 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
   window.__dd = { get db() { return db; }, P, addTasks, merge };
 })();
 })();
+
+/* t12 marker */
 
 /* t12 marker */
 
