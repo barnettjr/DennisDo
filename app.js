@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.07-i'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.07-j'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -986,7 +986,7 @@ const gtBody = (t, create) => {
   return b;
 };
 const gtSkip = t => /^welcome\d/.test(t.id) || t.list === 'gs' || !!t.ce; // the built-in Getting started tips stay on this app
-function gtApply(t, g, kids, flat) {
+function gtApply(t, g, kids, flat, keep) {
   t.title = g.title || t.title;
   const gn = g.notes || '';
   if (!(t.notes.length > 8000 && gn === t.notes.slice(0, 8000))) t.notes = gn;
@@ -994,6 +994,7 @@ function gtApply(t, g, kids, flat) {
   if (d !== t.due) { t.due = d; if (!d) { t.time = ''; t.remind = null; } else if (t.remind == null) t.remind = db.prefs.remind ?? null; }
   const done = g.status === 'completed';
   if (done !== t.done) { t.done = done; t.doneAt = done ? (Date.parse(g.completed || '') || Date.now()) : 0; }
+  if (keep) { touch(t); return; } // Google can't hold subtasks on a repeating task, so its steps live only here
   const steps = kids.filter(k => !k.deleted).sort((a, b) => (a.position || '').localeCompare(b.position || ''))
     .map(k => ({ t: k.title || '', done: k.status === 'completed', g: k.id }));
   (t.steps || []).forEach(s => { if (s.g && flat && flat.has(s.g) && !steps.some(x => x.g === s.g)) steps.push(s); }); // steps Google holds only as plain tasks (not nested yet) must not be dropped
@@ -1001,7 +1002,8 @@ function gtApply(t, g, kids, flat) {
   touch(t);
 }
 async function syncGTasks() {
-  const map = jget(LS_GT, {}), now = Date.now(), recent = now - 30 * DAY, MAXW = 90;
+  const map = jget(LS_GT, {}); const ns = map.__ns || (map.__ns = {}); const noSteps = t => !!t.repeat || !!ns[t.id]; // Google refuses subtasks under a repeating task
+  const now = Date.now(), recent = now - 30 * DAY, MAXW = 90;
   let changed = false, writes = 0, held = 0, warn = '';
   const bump = o => { o.updated = Date.now(); changed = true; };
   const w = async (...a) => { writes++; return gtReq(...a); };
@@ -1043,7 +1045,12 @@ async function syncGTasks() {
   const stampOf = g => Math.max(gtStamp(g), ...(kidsOf.get(g.id) || []).map(gtStamp));
   const liveKids = g => (kidsOf.get(g.id) || []).filter(k => !k.deleted);
 
+  const have0 = g => new Set(liveKids(g).map(k => k.id));
   const pushSteps = async (t, g, lg) => {
+    if (noSteps(t)) { // repeating task: Google can't nest steps under it, so they stay here; clear anything we left behind there
+      for (const s of t.steps) { const fl = s.g && gById.get(s.g); if (fl && !fl.deleted && !fl.parent) await wt('DELETE', `/lists/${lg}/tasks/${fl.id}`); if (s.g && !(have0(g).has(s.g))) delete s.g; }
+      return 0;
+    }
     let st = 0; const kids = liveKids(g), have = new Map(kids.map(k => [k.id, k])), seen = new Set();
     const nest = async id => (await wt('POST', `/lists/${lg}/tasks/${id}/move?parent=${g.id}`)); // make an existing plain task a subtask
     const fresh = !kids.length && !t.steps.some(x => x.g);
@@ -1054,10 +1061,10 @@ async function syncGTasks() {
         if (k.title !== s.t || (k.status === 'completed') !== !!s.done) { const r = await wt('PATCH', `/lists/${lg}/tasks/${k.id}`, { title: s.t || '(step)', status: s.done ? 'completed' : 'needsAction', ...(s.done ? {} : { completed: null }) }); if (r) st = Math.max(st, gtStamp(r)); }
       } else {
         const fl = s.g && gById.get(s.g);
-        if (fl && !fl.deleted && !fl.parent) { const m = await nest(fl.id); if (m && m.parent) st = Math.max(st, gtStamp(m)); continue; } // exists but as a plain task: put it under its task
+        if (fl && !fl.deleted && !fl.parent) { const m = await nest(fl.id); if (m && m.parent) { st = Math.max(st, gtStamp(m)); continue; } if (/recurren/i.test(soft)) { soft = ''; ns[t.id] = 1; await wt('DELETE', `/lists/${lg}/tasks/${fl.id}`); delete s.g; break; } continue; } // exists but as a plain task: put it under its task
         let r = await wt('POST', `/lists/${lg}/tasks?parent=${g.id}`, { title: s.t || '(step)', status: s.done ? 'completed' : 'needsAction' });
         if (r && r.id) {
-          if (!r.parent) { const m = await nest(r.id); if (m && m.parent) r = m; else { s.g = r.id; soft = soft || 'Google created a step as a normal task instead of a subtask'; continue; } }
+          if (!r.parent) { const m = await nest(r.id); if (m && m.parent) r = m; else if (/recurren/i.test(soft)) { soft = ''; ns[t.id] = 1; await wt('DELETE', `/lists/${lg}/tasks/${r.id}`); break; } else { s.g = r.id; soft = soft || 'Google created a step as a normal task instead of a subtask'; continue; } }
           s.g = r.id; st = Math.max(st, gtStamp(r));
         }
       }
@@ -1074,8 +1081,9 @@ async function syncGTasks() {
     const gl = listOfG.get(g.id), o = ownerFor(gl.id, g.title, g.id);
     if (!o || g.notes || g.due) continue;
     strayG.add(g.id);
-    const mine = o.steps.some(s => s.g === g.id);
+    const mine = o.steps.some(s => s.g === g.id) && !noSteps(o);
     if (writes >= MAXW) continue;
+    if (noSteps(o)) o.steps.forEach(s => { if (s.g === g.id) delete s.g; });
     if (mine) await wt('POST', `/lists/${gl.gl}/tasks/${g.id}/move?parent=${o.gt}`); else await wt('DELETE', `/lists/${gl.gl}/tasks/${g.id}`);
     changed = true;
   }
@@ -1092,7 +1100,7 @@ async function syncGTasks() {
       if (t) { t.gt = g.id; first = true; }
       else {
         if (!(g.title || '').trim()) continue;
-        t = newTask({ title: g.title, list: gl.id, source: 'google', gt: g.id }); db.tasks.push(t); gtApply(t, g, kidsOf.get(g.id) || [], flatG);
+        t = newTask({ title: g.title, list: gl.id, source: 'google', gt: g.id }); db.tasks.push(t); gtApply(t, g, kidsOf.get(g.id) || [], flatG, noSteps(t));
         live.add(g.id); map[t.id] = { gu: stampOf(g), lu: t.updated, gl: gl.gl }; changed = true; continue;
       }
     }
@@ -1113,7 +1121,7 @@ async function syncGTasks() {
       const gch = gs !== e.gu, lch = t.updated > e.lu;
       win = gch && lch ? (gs > t.updated ? 'g' : 'l') : gch ? 'g' : lch ? 'l' : '';
     }
-    if (win === 'g') { gtApply(t, g, kidsOf.get(g.id) || [], flatG); map[t.id] = { gu: gs, lu: t.updated, gl: gl.gl }; changed = true; }
+    if (win === 'g') { gtApply(t, g, kidsOf.get(g.id) || [], flatG, noSteps(t)); map[t.id] = { gu: gs, lu: t.updated, gl: gl.gl }; changed = true; }
     else if (win === 'l') {
       if (writes >= MAXW) { held++; continue; }
       const r = await w('PATCH', `/lists/${gl.gl}/tasks/${g.id}`, gtBody(t));
@@ -1146,7 +1154,7 @@ async function syncGTasks() {
     bump(t); map[t.id] = { gu: st, lu: t.updated, gl: lst.gl };
   }
   // anything else we linked: forget map entries for tasks that no longer exist
-  const ids = new Set(db.tasks.map(t => t.id)); Object.keys(map).forEach(k => { if (!ids.has(k)) delete map[k]; });
+  const ids = new Set(db.tasks.map(t => t.id)); Object.keys(map).forEach(k => { if (k !== '__ns' && !ids.has(k)) delete map[k]; });
   LSX.setItem(LS_GT, JSON.stringify(map));
   if (soft && !warn) warn = `Google Tasks: some steps couldn’t be placed as subtasks (${soft}). Everything else synced.`;
   if (held && !warn) warn = `Google Tasks: ${held} more changes will sync on the next round.`;
