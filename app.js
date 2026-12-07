@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.06-n'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.06-o'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -44,6 +44,7 @@ const byId = id => db.tasks.find(t => t.id === id);
 const listById = id => db.lists.find(l => l.id === id && !l.deleted) || db.lists.find(l => !l.deleted);
 const lists = () => db.lists.filter(l => !l.deleted);
 
+const isRO = t => { if (!t || !t.ce) return false; const l = db.lists.find(x => x.id === t.list); return !!(l && l.ro); }; // from a read-only Google calendar
 function newTask(o = {}) {
   const now = Date.now();
   return { id: uid(), title: '', notes: '', list: lists()[0].id, due: '', time: '', remind: null, repeat: '', priority: 0, star: false, myDay: false,
@@ -116,7 +117,7 @@ function toggleDone(id) {
   if (!t.done) {
     t.done = true; t.doneAt = Date.now(); touch(t);
     if (t.repeat && t.due) {
-      const nt = newTask({ ...t, id: uid(), done: false, doneAt: 0, due: nextDue(t), gt: '', steps: t.steps.map(s => ({ t: s.t, done: false })), meeting: null, created: Date.now(), updated: Date.now() });
+      const nt = newTask({ ...t, id: uid(), done: false, doneAt: 0, due: nextDue(t), gt: '', ce: '', ad: false, steps: t.steps.map(s => ({ t: s.t, done: false })), meeting: null, created: Date.now(), updated: Date.now() });
       db.tasks.push(nt); toast('Done — next one: ' + fmtDay(nt.due));
     } else toast('Task completed', { label: 'Undo', fn: () => { t.done = false; t.doneAt = 0; touch(t); commit(); } });
   } else { t.done = false; t.doneAt = 0; touch(t); }
@@ -474,7 +475,7 @@ function renderDrawer() {
   const keep = document.activeElement && el.contains(document.activeElement) ? document.activeElement.id : '';
   el.innerHTML = `<div class="dh"><button class="btn sm" data-act="closedrawer">← Close</button><div class="row"><button class="btn sm" data-done="${t.id}">${t.done ? 'Reopen' : 'Mark done'}</button><button class="btn sm danger" data-act="deltask" data-id="${t.id}">Delete</button></div></div>
   <div class="fld"><textarea class="titlein" id="f-title" rows="1" aria-label="Task title">${esc(t.title)}</textarea></div>
-  ${t.ce ? '<p class="hint" style="margin-top:-6px">📅 From Google Calendar — change the title or time in Google Calendar. Your prep steps and notes stay here.</p>' : ''}
+  ${t.ce ? (isRO(t) ? '<p class="hint" style="margin-top:-6px">🔒 Read-only calendar — this meeting can’t be edited here. You can still mark it done, star it or delete it.</p>' : '<p class="hint" style="margin-top:-6px">📅 From Google Calendar — its list is fixed, and Google overrides the title and time if they change there.</p>') : ''}
   ${t.done ? `<div class="fld"><label>Completed on</label><input type="date" id="f-doneat" value="${t.doneAt ? doneDay(t) : ''}"></div>` : ''}
   <div class="row"><button class="btn sm ${t.star ? 'pri' : ''}" data-star="${t.id}">${t.star ? '★ Important' : '☆ Mark important'}</button>
     <button class="btn sm ${t.myDay ? 'pri' : ''}" data-act="myday" data-id="${t.id}">☀ ${t.myDay ? 'In My Day' : 'Add to My Day'}</button></div>
@@ -489,11 +490,18 @@ function renderDrawer() {
   <div class="fld"><label>Steps</label><div id="steps">${t.steps.map((s, i) => `<div class="step ${s.done ? 'done' : ''}"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''}><input type="text" data-steptext="${i}" value="${esc(s.t)}"><button class="st" data-stepdel="${i}">✕</button></div>`).join('')}
     <div class="step"><span>＋</span><input type="text" id="f-newstep" placeholder="Add a step and press Enter"></div></div></div>
   <details class="prep" ${t.meeting ? 'open' : ''}><summary>${t.meeting ? 'Meeting prep brief' : 'Prep brief'}</summary>${prepHTML(t)}</details>`;
+  if (t.ce) { // calendar items: list and repeat are locked; everything else too when the calendar is read-only
+    const ro = isRO(t);
+    $$('input,select,textarea', el).forEach(n => { if (ro || n.id === 'f-list' || n.id === 'f-repeat') n.disabled = true; });
+    if (ro) $$('[data-stepdel],[data-act=addprep]', el).forEach(n => n.remove());
+  }
   autosize($('#f-notes', el)); autosize($('#f-title', el), 0);
   if (keep) { const n = $('#' + keep, el); if (n) n.focus(); }
 }
 function drawerChange(e) {
   const t = byId(openId); if (!t) return; const id = e.target.id;
+  if (isRO(t)) return;
+  if (t.ce && (id === 'f-list' || id === 'f-repeat')) return;
   if (id === 'f-title') t.title = e.target.value.trim() || t.title;
   else if (id === 'f-due') { t.due = e.target.value; if (t.due && t.remind == null) t.remind = db.prefs.remind; if (!t.due) { t.time = ''; t.remind = null; } }
   else if (id === 'f-doneat') { if (e.target.value) { const old = new Date(t.doneAt || Date.now()), n = dateOf(e.target.value); n.setHours(old.getHours(), old.getMinutes()); t.doneAt = n.getTime(); } }
@@ -987,7 +995,7 @@ const evSig = (title, due, time, m) => JSON.stringify([title, due, time, m.start
 async function syncCalIn() {
   const now = Date.now(); let changed = false, warn = '';
   const cl = await calGet('/users/me/calendarList?minAccessRole=reader&maxResults=250'); if (!cl) throw new Error('Couldn’t read your calendar list');
-  const cals = (cl.items || []).filter(c => !c.deleted).map(c => ({ id: c.id, name: c.summaryOverride || c.summary || c.id, color: c.backgroundColor || '', primary: !!c.primary }));
+  const cals = (cl.items || []).filter(c => !c.deleted).map(c => ({ id: c.id, name: c.summaryOverride || c.summary || c.id, color: c.backgroundColor || '', primary: !!c.primary, ro: !['owner', 'writer'].includes(c.accessRole) }));
   settings.calList = cals; saveSettings();
   if (!Array.isArray(db.prefs.calSel)) { const pr = cals.find(c => c.primary); db.prefs.calSel = pr ? [pr.id] : []; db.prefs.updated = now; changed = true; }
   const byCe = new Map(db.tasks.filter(t => t.ce).map(t => [t.ce, t]));
@@ -996,6 +1004,7 @@ async function syncCalIn() {
   for (const cal of cals.filter(c => db.prefs.calSel.includes(c.id))) {
     let l = db.lists.find(x => x.cal === cal.id);
     if (!l) { l = { id: uid(), name: cal.primary ? 'Calendar' : cal.name, color: cal.color || COLORS[lists().length % COLORS.length], updated: now, cal: cal.id, noReport: !cal.primary }; db.lists.push(l); changed = true; }
+    if (l.ro !== cal.ro) { l.ro = cal.ro; l.updated = now; changed = true; }
     if (l.deleted) continue; // you deleted that list here: stop importing it (tick the calendar again in Settings to bring it back)
     let pt = '', pages = 0;
     do {
@@ -1013,6 +1022,7 @@ async function syncCalIn() {
           const nt = newTask({ title: f.title, list: l.id, due: f.due, time: f.time, remind: null, source: 'Calendar: ' + l.name, ce: key, notes: f.desc.slice(0, 800), meeting: f.meeting });
           db.tasks.push(nt); byCe.set(key, nt); changed = true;
         } else if (!t.deleted) {
+          if (t.list !== l.id) { t.list = l.id; touch(t); changed = true; } // imported items always stay on their calendar's list
           if (evSig(t.title, t.due, t.time, t.meeting || {}) !== evSig(f.title, f.due, f.time, f.meeting)) {
             t.title = f.title; t.due = f.due; t.time = f.time; t.meeting = { ...(t.meeting || {}), ...f.meeting, agenda: (t.meeting && t.meeting.agenda) || [] };
             if (t.ad && new Date(f.meeting.end || f.meeting.start) > now) { t.done = false; t.doneAt = 0; t.ad = false; } // rescheduled into the future
@@ -1061,7 +1071,7 @@ document.addEventListener('click', e => {
   const t = e.target;
   const done = t.closest('[data-done]'); if (done) { e.stopPropagation(); toggleDone(done.dataset.done); return; }
   const star = t.closest('[data-star]'); if (star) { e.stopPropagation(); const x = byId(star.dataset.star); x.star = !x.star; touch(x); commit(); return; }
-  const stepdel = t.closest('[data-stepdel]'); if (stepdel) { const x = byId(openId); x.steps.splice(+stepdel.dataset.stepdel, 1); touch(x); commit(); return; }
+  const stepdel = t.closest('[data-stepdel]'); if (stepdel) { const x = byId(openId); if (isRO(x)) return; x.steps.splice(+stepdel.dataset.stepdel, 1); touch(x); commit(); return; }
   if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); navTo(go.dataset.go); return; }
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
@@ -1072,7 +1082,7 @@ function doAct(a, id) {
   if (a === 'closedrawer') closeDrawer();
   else if (a === 'deltask') deleteTask(id);
   else if (a === 'myday') { const x = byId(id); x.myDay = !x.myDay; touch(x); commit(); }
-  else if (a === 'addprep') { const x = byId(id); x.steps = db.prefs.steps.map(s => ({ t: s, done: false })); touch(x); commit(); }
+  else if (a === 'addprep') { const x = byId(id); if (isRO(x)) return; x.steps = db.prefs.steps.map(s => ({ t: s, done: false })); touch(x); commit(); }
   else if (a === 'newlist') askName('New list', '', v => { const l = { id: uid(), name: v, color: COLORS[lists().length % COLORS.length], updated: Date.now() }; db.lists.push(l); commit(); navTo('list/' + l.id); });
   else if (a === 'renlist') askName('Rename list', listById(id).name, v => { const l = listById(id); l.name = v; l.updated = Date.now(); commit(); });
   else if (a === 'dellist') {
@@ -1104,7 +1114,7 @@ window.addEventListener('resize', () => { autosize($('#f-notes')); autosize($('#
 document.addEventListener('change', e => { if (e.target.id === 'repfmt') { settings.reportFmt = e.target.value; saveSettings(); return; } handleChange(e); });
 function handleChange(e) { if ($('#drawer').contains(e.target)) drawerChange(e); else if ($('#view').contains(e.target)) settingsChange(e); }
 document.addEventListener('keydown', e => {
-  if (e.target.id === 'f-newstep' && e.key === 'Enter' && e.target.value.trim()) { const t = byId(openId); t.steps.push({ t: e.target.value.trim(), done: false }); touch(t); commit(); setTimeout(() => $('#f-newstep')?.focus(), 0); }
+  if (e.target.id === 'f-newstep' && e.key === 'Enter' && e.target.value.trim()) { const t = byId(openId); if (isRO(t)) return; t.steps.push({ t: e.target.value.trim(), done: false }); touch(t); commit(); setTimeout(() => $('#f-newstep')?.focus(), 0); }
   else if (e.target.id === 'f-title' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
   else if (e.target.id === 'sq' && e.key === 'Escape') { q = ''; e.target.value = ''; $('#sres').innerHTML = resultsHTML(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); goSearch(); }
@@ -1178,6 +1188,8 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
   window.__dd = { get db() { return db; }, P, addTasks, merge };
 })();
 })();
+
+/* t12 marker */
 
 /* t12 marker */
 
