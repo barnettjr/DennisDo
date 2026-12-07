@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.07-j'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.07-k'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -491,11 +491,13 @@ function prepHTML(t) {
 }
 function autosize(ta, min = 84) { if (!ta) return; ta.style.height = 'auto'; ta.style.height = Math.max(min, ta.scrollHeight + 2) + 'px'; }
 function openTask(id) { openId = id; $('#drawer').hidden = false; renderDrawer(); }
-function closeDrawer() { openId = null; $('#drawer').hidden = true; }
+let syncPending = false; // a background sync that waited because a task was open
+function closeDrawer() { openId = null; $('#drawer').hidden = true; if (syncPending) { syncPending = false; scheduleSync(); } }
 function renderDrawer() {
   const t = byId(openId), el = $('#drawer');
   if (!t || t.deleted) { closeDrawer(); return; }
-  const keep = document.activeElement && el.contains(document.activeElement) ? document.activeElement.id : '';
+  const ae = document.activeElement, inD = ae && el.contains(ae), keep = inD ? (ae.id ? '#' + ae.id : ae.dataset.steptext != null ? `[data-steptext="${ae.dataset.steptext}"]` : '') : '';
+  const live = keep && ae && 'value' in ae ? { v: ae.value, s: ae.selectionStart, e: ae.selectionEnd } : null; // text typed but not saved yet
   el.innerHTML = `<div class="dh"><button class="btn sm" data-act="closedrawer">← Close</button><div class="row"><button class="btn sm" data-done="${t.id}">${t.done ? 'Reopen' : 'Mark done'}</button><button class="btn sm danger" data-act="deltask" data-id="${t.id}">Delete</button></div></div>
   <div class="fld"><textarea class="titlein" id="f-title" rows="1" aria-label="Task title">${esc(t.title)}</textarea></div>
   ${t.ce ? `<p class="hint" style="margin-top:-6px">📅 From Google Calendar${isRO(t) ? ' (read-only)' : ''} — details can’t be edited here; change them in Google Calendar. You can add tags, mark it done, star it or delete it. <a href="${esc(calLink(t))}" target="_blank" rel="noopener">Open in Google Calendar ↗</a></p>` : ''}
@@ -530,7 +532,7 @@ function renderDrawer() {
     nt.addEventListener('blur', showView);
   }
   autosize($('#f-notes', el)); autosize($('#f-title', el), 0);
-  if (keep) { const n = $('#' + keep, el); if (n) n.focus(); }
+  if (keep) { const n = $(keep, el); if (n) { if (live && !n.disabled && n.value !== live.v) n.value = live.v; n.focus(); try { if (live && live.s != null) n.setSelectionRange(live.s, live.e); } catch {} if (n.id === 'f-notes') autosize(n); else if (n.id === 'f-title') autosize(n, 0); } }
 }
 function drawerChange(e) {
   const t = byId(openId); if (!t) return; const id = e.target.id;
@@ -885,6 +887,7 @@ async function syncNow(interactive = false) {
   if (!settings.clientId) { if (interactive) toast('Add your Google Client ID in Settings first'); return; }
   if (syncing) return;
   if (!interactive && !settings.gConnected) return;
+  if (!interactive && openId) { syncPending = true; return; } // never sync (or redraw) while a task is open; it runs when you close it
   syncing = true; syncMsg = 'Syncing…'; renderSync();
   try {
     await gToken(interactive);
