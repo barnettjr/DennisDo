@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.06-h'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.06-i'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -32,7 +32,7 @@ const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2'
 const jget = (k, d) => { try { return JSON.parse(LSX.getItem(k)) ?? d; } catch { return d; } };
 let db = jget(LS_DB, null) || { lists: [{ id: 'tasks', name: 'Tasks', color: COLORS[0], updated: 1 }], tasks: [], prefs: { ...DEF_PREFS } };
 db.prefs = { ...DEF_PREFS, ...(db.prefs || {}) };
-let settings = { theme: 'auto', clientId: '', calendar: true, gtasks: false, gtErr: '', gtLast: 0, gConnected: false, fileId: '', lastSync: 0, ...jget(LS_SET, {}) };
+let settings = { theme: 'auto', clientId: '', calendar: true, gtasks: false, gtErr: '', gtLast: 0, driveLast: 0, driveErr: '', calLast: 0, calErr: '', gConnected: false, fileId: '', lastSync: 0, ...jget(LS_SET, {}) };
 const persist = () => { LSX.setItem(LS_DB, JSON.stringify(db)); };
 const saveSettings = () => LSX.setItem(LS_SET, JSON.stringify(settings));
 
@@ -343,6 +343,15 @@ function viewLists() {
 }
 
 /* ---------- dashboard ---------- */
+function syncCard() {
+  const ago = ms => { if (!ms) return 'never'; const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
+  if (!settings.clientId || !settings.gConnected) return `<div class="card sync" data-go="settings"><div class="row" style="justify-content:space-between"><span><b>☁ Not syncing</b> <span class="hint">— this device only</span></span><button class="btn sm pri" data-go="settings">Set up sync</button></div></div>`;
+  const row = (name, on, last, err) => `<div class="srow ${err ? 'bad' : on ? 'ok' : 'off'}" data-go="settings"><span class="sdot">${err ? '⚠' : on ? '✓' : '–'}</span><span class="sname">${name}</span><span class="sinfo">${err ? esc(err.length > 90 ? err.slice(0, 87) + '…' : err) : on ? (syncing ? 'syncing…' : ago(last)) : 'off'}</span></div>`;
+  return `<div class="card sync"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>☁ Sync</b><button class="btn sm" data-act="syncnow" ${syncing ? 'disabled' : ''}>${syncing ? 'Syncing…' : 'Sync now'}</button></div>
+    ${row('Google Drive', true, settings.driveLast || settings.lastSync, settings.driveErr)}
+    ${row('Google Calendar', !!settings.calendar, settings.calLast, settings.calErr)}
+    ${row('Google Tasks', !!settings.gtasks, settings.gtLast, settings.gtErr)}</div>`;
+}
 function viewDash() {
   const td = todayStr(), now = new Date(), open = live().filter(t => !t.done);
   const overdue = open.filter(t => t.due && t.due < td).sort(byDue), dueToday = open.filter(t => t.due === td);
@@ -367,6 +376,7 @@ function viewDash() {
   const hist = []; for (let i = 13; i >= 0; i--) { const a = new Date(); a.setHours(0, 0, 0, 0); a.setDate(a.getDate() - i); const s = +a, e = s + DAY; hist.push([a, live().filter(t => t.done && t.doneAt >= s && t.doneAt < e).length]); }
   const mx = Math.max(1, ...hist.map(x => x[1]));
   return `<h2 class="vt">${greet}, ${esc(userName())}</h2><p class="sub">${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${overdue.length ? ` · <b style="color:var(--bad)">${overdue.length} overdue</b>` : ''}</p>
+  ${syncCard()}
   <div class="grid tiles">
     <div class="card tile ${overdue.length ? 'bad' : ''}" data-go="today"><b>${overdue.length}</b><span>Overdue</span></div>
     <div class="card tile" data-go="today"><b>${dueToday.length}</b><span>Due today</span></div>
@@ -666,11 +676,12 @@ async function syncNow(interactive = false) {
       saveSettings();
     }
     if (!f || m.localNewer || gtChanged) await driveWrite(f ? f.id : null, db);
-    if (settings.calendar) await syncCalendar();
+    settings.driveLast = Date.now(); settings.driveErr = '';
+    if (settings.calendar) { try { await syncCalendar(); settings.calLast = Date.now(); settings.calErr = ''; } catch (e) { console.warn(e); settings.calErr = e.message; if (interactive) toast(e.message); } }
     settings.lastSync = Date.now(); saveSettings(); syncMsg = '';
     render(); if (interactive) toast('Synced');
-  } catch (e) { syncMsg = 'error'; console.warn(e); if (interactive) toast('Sync problem: ' + e.message); renderSync(e.message); }
-  finally { syncing = false; renderSync(); }
+  } catch (e) { syncMsg = 'error'; console.warn(e); settings.driveErr = e.message; saveSettings(); if (interactive) toast('Sync problem: ' + e.message); renderSync(e.message); }
+  finally { syncing = false; renderSync(); if (route()[0] === 'dash' && !document.querySelector('dialog[open]') && !openId) render(); }
 }
 function scheduleSync() { clearTimeout(syncTimer); if (settings.gConnected) syncTimer = setTimeout(() => syncNow(false), 2500); }
 function renderSync(err) {
@@ -1022,5 +1033,7 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
   window.__dd = { get db() { return db; }, P, addTasks, merge };
 })();
 })();
+
+/* t12 marker */
 
 /* t12 marker */

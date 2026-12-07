@@ -196,3 +196,9 @@ mark{background:#fde68a;color:#1f2937;border-radius:3px;padding:0 1px}
   .tiles{grid-template-columns:repeat(4,1fr)!important}
   .rlb{color:#000}
 }
+
+.card.sync{padding:10px 14px;margin-bottom:12px}
+.srow{display:flex;gap:8px;align-items:baseline;padding:5px 0;font-size:14px;cursor:pointer;border-top:1px solid var(--line)}
+.srow .sdot{width:16px;text-align:center;font-weight:700}.srow .sname{flex:1;min-width:0}
+.srow .sinfo{color:var(--mute);font-size:12.5px;text-align:right;overflow-wrap:anywhere;max-width:62%}
+.srow.ok .sdot{color:var(--ok)}.srow.bad .sdot,.srow.bad .sinfo{color:var(--bad)}.srow.off{opacity:.6}
