@@ -72,3 +72,6 @@ One-time setup in your Google project: enable the **Google Tasks API**, and add 
 Settings → **Google Calendar · show my other calendars**. Tick the calendars to show (main, Purdue, shared…). Each becomes a list; events appear in **Meetings**, the Next meeting card and the dashboard, with join links. Google is the source of truth; nothing is written back. Window: last 7 days to next 60 days. Ended meetings auto-complete. Non-main calendars start excluded from the Weekly report (tick it per list).
 
 Setup: add scope `https://www.googleapis.com/auth/calendar.calendarlist.readonly` on the OAuth consent screen, turn it on per device and approve the new permission.
+
+## Appearance
+Settings → Appearance: pick a style (Classic, Calm Paper, Graphite Focus, Bold Color, Editorial Ink). The style syncs to all your devices through Google Drive. Light / dark / auto is per device (Auto follows the device); every style has both.

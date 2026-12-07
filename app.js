@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.07-k'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.07-l'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -48,7 +48,7 @@ const DAY = 864e5;
 const LS_DB = 'dennisdo.db.v1', LS_SET = 'dennisdo.settings.v1', LS_FIRED = 'dennisdo.fired.v1', LS_CAL = 'dennisdo.calmap.v1', LS_GT = 'dennisdo.gtasks.v1';
 const DEF_PREFS = {
   steps: ['Review the agenda and what I want out of it', 'Check related open tasks', 'Write down questions / decisions needed', 'Confirm join link or room'],
-  name: 'Dennis', remind: 0, meetingRemind: 30, defaultTime: '09:00', updated: 0
+  name: 'Dennis', remind: 0, meetingRemind: 30, defaultTime: '09:00', style: 'classic', updated: 0
 };
 const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2', '#db2777', '#65a30d'];
 const jget = (k, d) => { try { return JSON.parse(LSX.getItem(k)) ?? d; } catch { return d; } };
@@ -195,7 +195,7 @@ function renderNav() {
   const tabs = [['dash', 'Home', '▦'], ['today', 'Today', '☀'], ['planned', 'Planned', '▤'], ['lists', 'Lists', '☰'], ['settings', 'More', '⚙']];
   $('#tabs').innerHTML = tabs.map(([k, n, i]) => `<button class="${r === k || (k === 'lists' && (r.startsWith('list/') || r === 'all' || r === 'important' || r === 'done' || r === 'report')) ? 'on' : ''}" data-go="${k}"><b>${i}</b>${n}</button>`).join('');
 }
-function render() { renderNav(); renderView(); renderSync(); if (openId) renderDrawer(); afterRender(); }
+function render() { applyTheme(); renderNav(); renderView(); renderSync(); if (openId) renderDrawer(); afterRender(); }
 
 function taskRow(t, opts = {}) {
   const td = todayStr(), l = listById(t.list), od = t.due && t.due < td && !t.done;
@@ -758,11 +758,23 @@ function askName(title, val, cb) {
 }
 
 /* ================= settings ================= */
+function appearanceCard() {
+  const dark = isDark(), cur = curStyle(), th = THEMES[settings.theme] ? settings.theme : 'auto';
+  const sw = id => { const [, , ...m] = STYLES[id]; const c = m[dark ? 1 : 0];
+    return `<div class="sw" style="background:${c[0]}"><i style="background:${c[1]}"></i><div><u style="background:${c[4]};width:46%"></u><u style="background:${c[2]};border:1px solid ${c[3]}33"></u><u style="background:${c[2]};border:1px solid ${c[3]}33"></u></div></div>`; };
+  return `<div class="card sect"><h3>Appearance</h3>
+    <div class="grp" style="margin-top:0">Style <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· syncs to all your devices</span></div>
+    <div class="stylegrid">${Object.keys(STYLES).map(id => `<button class="stylebtn ${id === cur ? 'on' : ''}" data-act="setstyle" data-id="${id}" aria-pressed="${id === cur}">${sw(id)}<b>${STYLES[id][0]}${id === cur ? ' ✓' : ''}</b><span class="d">${STYLES[id][1]}</span></button>`).join('')}</div>
+    <div class="grp">Light or dark <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· this device only</span></div>
+    <div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="${th === k ? 'on' : ''}" data-act="setmode" data-id="${k}">${n}</button>`).join('')}</div>
+    <p class="hint">Every style has a light and a dark version. Auto follows the device. The ${'◐'} button at the top also switches light and dark.</p></div>`;
+}
 function viewSettings() {
   const origin = location.origin.startsWith('http') ? location.origin : '(host the app on https first)';
   const notif = 'Notification' in window ? Notification.permission : 'unsupported';
   return `<h2 class="vt">Settings &amp; sync</h2><br><div class="grid" style="max-width:760px">
   <div class="card sect"><h3>Personalize</h3><div class="fld"><label>Your name — the app is called “<span id="p-preview">${esc(userName())}</span>Do”</label><input id="p-name" maxlength="24" value="${esc(userName())}" placeholder="Dennis"></div><p class="hint">Shown in the header and your greeting. This setting syncs to your other devices. (The icon label on your home screen is set when you install the app.)</p></div>
+  ${appearanceCard()}
   <div class="card sect"><h3>Cloud sync · Google Drive</h3>
     <p class="hint">Your tasks sync as one private file in a hidden app folder of your Google Drive. Only this app can see it; it doesn't show in Drive's file list. Every device that signs in with the same Google account gets the same data.</p>
     <div class="fld"><label>Google OAuth Client ID</label><input id="s-client" placeholder="1234-abc.apps.googleusercontent.com" value="${esc(settings.clientId)}"></div>
@@ -1297,6 +1309,8 @@ function doAct(a, id) {
   } else if (a === 'clearDone') { if (!confirm('Delete all completed tasks?')) return; live().filter(t => t.done).forEach(t => { t.deleted = true; touch(t); }); commit(); }
   else if (a === 'gconnect') { settings.clientId = ($('#s-client')?.value || settings.clientId).trim(); saveSettings(); syncNow(true); }
   else if (a === 'mprev') { meetOff--; renderView(); } else if (a === 'mnext') { meetOff++; renderView(); } else if (a === 'mthis') { meetOff = 0; renderView(); }
+  else if (a === 'setstyle') { if (!STYLES[id]) return; db.prefs.style = id; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); renderView(); renderNav(); toast('Style: ' + STYLES[id][0]); }
+  else if (a === 'setmode') { settings.theme = THEMES[id] ? id : 'auto'; saveSettings(); applyTheme(); renderView(); }
   else if (a === 'syncnow') syncNow(true);
   else if (a === 'cintoggle') {
     if (!settings.calIn && (!settings.clientId || !settings.gConnected)) return toast('Connect Google sync first (card above)');
@@ -1352,14 +1366,30 @@ window.addEventListener('online', () => settings.gConnected && syncNow(false));
   const f = [...(e.dataTransfer.files || [])].find(f => /\.ics$/i.test(f.name)); if (f) openMessage(await f.text());
 }));
 
-/* ===== light / dark / auto (per device) ===== */
+/* ===== visual style (synced) + light / dark / auto (per device) ===== */
 const THEMES = { auto: ['◐', 'Auto (follows your device)'], light: ['☀', 'Light'], dark: ['☾', 'Dark'] };
+// name, blurb, [page, sidebar, card, ink, accent] for light and dark (used for the previews and the browser bar colour)
+const STYLES = {
+  classic: ['Classic', 'Today’s look', ['#f5f6f8', '#ffffff', '#ffffff', '#16181d', '#2563eb'], ['#0f1115', '#171a21', '#171a21', '#e8eaf0', '#6b9bff']],
+  paper: ['Calm Paper', 'Warm, soft, serif titles', ['#f6f1e7', '#efe8da', '#fffdf8', '#2b2a26', '#3f6b57'], ['#1b1915', '#211e19', '#24211c', '#ece6d8', '#8fc4a8']],
+  graphite: ['Graphite Focus', 'Dense, quick, amber', ['#f4f4f5', '#f4f4f5', '#ffffff', '#18181b', '#b45309'], ['#0b0c0e', '#0b0c0e', '#101114', '#f1f1f3', '#f5a524']],
+  bold: ['Bold Color', 'Big banners, rounded cards', ['#f5f4fb', '#231a4a', '#ffffff', '#1b1740', '#6a3df0'], ['#14102b', '#0e0a22', '#1f1a40', '#f0edff', '#a58bff']],
+  editorial: ['Editorial Ink', 'Black and white, ruled', ['#ffffff', '#ffffff', '#ffffff', '#111111', '#c8321e'], ['#121212', '#121212', '#121212', '#f2f2ee', '#ff6b55']]
+};
+const STYLE_FONTS = { paper: 'family=Fraunces:wght@600;700&family=Inter:wght@400;500;600;700', graphite: 'family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500', bold: 'family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700', editorial: 'family=Source+Serif+4:wght@600;700&family=Inter:wght@400;500;600;700' };
+const curStyle = () => (STYLES[db.prefs.style] ? db.prefs.style : 'classic');
+const isDark = () => { const th = THEMES[settings.theme] ? settings.theme : 'auto'; return th === 'dark' || (th === 'auto' && !!window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); };
 function applyTheme() {
-  const th = THEMES[settings.theme] ? settings.theme : 'auto', r = document.documentElement;
+  const th = THEMES[settings.theme] ? settings.theme : 'auto', r = document.documentElement, st = curStyle(), dark = isDark();
   if (th === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', th);
-  const dark = th === 'dark' || (th === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-  const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = dark ? '#0f1115' : '#2563eb';
-  const b = $('#theme'); if (b) { b.textContent = THEMES[th][0]; b.title = 'Theme: ' + THEMES[th][1] + ' — tap to change'; }
+  r.setAttribute('data-mode', dark ? 'dark' : 'light');
+  if (st === 'classic') r.removeAttribute('data-style'); else r.setAttribute('data-style', st);
+  if (STYLE_FONTS[st]) { // fonts come from Google Fonts only when a style that uses them is chosen; offline it falls back to system fonts
+    let l = document.getElementById('stylefonts'); if (!l) { l = document.createElement('link'); l.id = 'stylefonts'; l.rel = 'stylesheet'; document.head.appendChild(l); }
+    const h = 'https://fonts.googleapis.com/css2?' + STYLE_FONTS[st] + '&display=swap'; if (l.getAttribute('href') !== h) l.setAttribute('href', h);
+  }
+  const c = STYLES[st][dark ? 3 : 2], mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = st === 'classic' ? (dark ? '#0f1115' : '#2563eb') : c[1];
+  const b = $('#theme'); if (b) { b.textContent = THEMES[th][0]; b.title = 'Light / dark: ' + THEMES[th][1] + ' — tap to change'; }
 }
 $('#theme').onclick = () => { const o = ['auto', 'light', 'dark']; settings.theme = o[(o.indexOf(settings.theme) + 1) % 3]; saveSettings(); applyTheme(); toast('Theme: ' + THEMES[settings.theme][1]); };
 if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
