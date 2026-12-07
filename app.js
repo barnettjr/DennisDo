@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.06-j'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.06-n'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -32,7 +32,7 @@ const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2'
 const jget = (k, d) => { try { return JSON.parse(LSX.getItem(k)) ?? d; } catch { return d; } };
 let db = jget(LS_DB, null) || { lists: [{ id: 'tasks', name: 'Tasks', color: COLORS[0], updated: 1 }], tasks: [], prefs: { ...DEF_PREFS } };
 db.prefs = { ...DEF_PREFS, ...(db.prefs || {}) };
-let settings = { theme: 'auto', clientId: '', calendar: true, gtasks: false, gtErr: '', gtLast: 0, driveLast: 0, driveErr: '', calLast: 0, calErr: '', gConnected: false, fileId: '', lastSync: 0, ...jget(LS_SET, {}) };
+let settings = { theme: 'auto', clientId: '', calendar: true, gtasks: false, calIn: false, cinErr: '', cinLast: 0, calList: [], gtErr: '', gtLast: 0, driveLast: 0, driveErr: '', calLast: 0, calErr: '', gConnected: false, fileId: '', lastSync: 0, ...jget(LS_SET, {}) };
 const persist = () => { LSX.setItem(LS_DB, JSON.stringify(db)); };
 const saveSettings = () => LSX.setItem(LS_SET, JSON.stringify(settings));
 
@@ -72,11 +72,26 @@ const doneDay = t => ymd(new Date(t.doneAt));
 const fmtDoneAt = t => t.doneAt ? fmtDay(doneDay(t)) + ', ' + new Date(t.doneAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
 const fmtDT = d => d.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 function countdown(ms) {
-  const m = Math.round(ms / 60000);
-  if (m < 1) return 'now'; if (m < 60) return 'in ' + m + ' min';
-  const h = Math.floor(m / 60); if (h < 24) return 'in ' + h + 'h ' + (m % 60 ? m % 60 + 'm' : '');
-  const d = Math.round(m / 1440); return 'in ' + d + ' day' + (d > 1 ? 's' : '');
+  const m = Math.round(ms / 60000), pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  if (m < 1) return 'now';
+  if (m < 60) return 'in ' + m + ' min';
+  const h = Math.floor(m / 60);
+  if (h < 24) return 'in ' + h + 'h' + (m % 60 ? ' ' + m % 60 + 'm' : '');
+  const d = Math.floor(m / 1440), rh = h - d * 24;
+  if (d < 3) return 'in ' + pl(d, 'day') + (rh ? ' ' + rh + 'h' : '');
+  if (d < 14) return 'in ' + pl(d, 'day');
+  if (d < 60) { const w = Math.floor(d / 7), rd = d - w * 7; return 'in ' + pl(w, 'week') + (rd ? ' ' + pl(rd, 'day') : ''); }
+  if (d < 365) { const mo = Math.floor(d / 30.44); return 'in ' + pl(mo, 'month'); }
+  const y = Math.floor(d / 365), mo = Math.floor((d - y * 365) / 30.44); return 'in ' + pl(y, 'year') + (mo ? ' ' + pl(mo, 'month') : '');
 }
+// live label for a meeting: counts down to the start, then to the end, then "ended"
+function meetCD(st, en) {
+  const now = Date.now(), a = +new Date(st), b = en ? +new Date(en) : 0;
+  if (a > now) return countdown(a - now);
+  if (b > now) return 'happening now · ends ' + countdown(b - now);
+  return 'ended';
+}
+const tickCountdowns = () => document.querySelectorAll('[data-cds]').forEach(el => { el.textContent = meetCD(el.dataset.cds, el.dataset.cde); });
 function toast(msg, action) {
   const el = $('#toast'); el.innerHTML = esc(msg) + (action ? `<button>${esc(action.label)}</button>` : '');
   if (action) $('button', el).onclick = () => { action.fn(); el.classList.remove('on'); };
@@ -140,7 +155,7 @@ const route = () => (curHash.replace(/^#\/?/, '') || 'dash').split('/');
 const VIEWS = [['search', 'Search', '⌕'], ['dash', 'Dashboard', '▦'], ['today', 'Today', '☀'], ['important', 'Important', '★'], ['planned', 'Planned', '▤'], ['all', 'All tasks', '☰'], ['done', 'Completed', '✓'], ['report', 'Weekly report', '▥']];
 
 function counts() {
-  const td = todayStr(), open = live().filter(t => !t.done);
+  const td = todayStr(), open = live().filter(t => !t.done && !t.ce);
   return { today: open.filter(t => t.due === td || (t.due && t.due < td) || t.myDay).length, important: open.filter(t => t.star).length,
     planned: open.filter(t => t.due).length, all: open.length };
 }
@@ -172,7 +187,7 @@ const group = (title, arr, cls = '') => arr.length ? `<div class="grp ${cls}">${
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.time || '').localeCompare(b.time || '') || b.priority - a.priority || a.created - b.created;
 
 function renderView() {
-  const [r, arg] = route(), td = todayStr(), view = $('#view'), open = live().filter(t => !t.done);
+  const [r, arg] = route(), td = todayStr(), view = $('#view'), open = live().filter(t => !t.done && !t.ce);
   let h = '';
   if (r === 'search') {
     if ($('#sq')) { const sq = $('#sq'); if (sq.value !== q) sq.value = q; $('#sres').innerHTML = resultsHTML(); return; } // keep the input (and keyboard) alive on re-render
@@ -198,9 +213,30 @@ function renderView() {
     items.forEach(t => { const k = t.doneAt ? doneDay(t) : ''; let g = days.find(x => x[0] === k); if (!g) days.push(g = [k, []]); g[1].push(t); });
     h = `<h2 class="vt">Completed</h2><p class="sub">${items.length} task${items.length === 1 ? '' : 's'} · <button class="btn sm danger" data-act="clearDone">Clear all completed</button></p>` + (days.map(([k, arr]) => group(k ? fmtDay(k) : 'No date', arr)).join('') || '<div class="empty">Nothing completed yet.</div>');
   } else if (r === 'report') h = viewReport();
+  else if (r === 'meetings') h = viewMeetings();
   else if (r === 'lists') h = viewLists();
   else if (r === 'settings') h = viewSettings();
   view.innerHTML = h;
+}
+
+/* ---------- meetings this week ---------- */
+let meetOff = 0; // 0 = this week, 1 = next week, -1 = last week
+function viewMeetings() {
+  const today = P.sod(new Date()), s = P.addDays(today, -((today.getDay() + 6) % 7) + 7 * meetOff), e = P.addDays(s, 7), now = new Date();
+  const ms = live().filter(t => t.meeting && +new Date(t.meeting.start) >= +s && +new Date(t.meeting.start) < +e).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
+  const days = [...new Set(ms.map(t => ymd(new Date(t.meeting.start))))];
+  const lbl = `${dlabel(s, { month: 'short', day: 'numeric' })} – ${dlabel(P.addDays(e, -1), { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  const row = t => {
+    const st = new Date(t.meeting.start), en = t.meeting.end ? new Date(t.meeting.end) : null, past = (en || st) < now, dn = t.steps.filter(x => x.done).length;
+    const time = t.meeting.allDay ? 'All day' : fmtTime(`${p2(st.getHours())}:${p2(st.getMinutes())}`) + (en ? ' – ' + fmtTime(`${p2(en.getHours())}:${p2(en.getMinutes())}`) : '');
+    return `<div class="mrow ${past ? 'past' : ''}"><button class="mmain" data-open="${t.id}"><span class="mtime">${esc(time)} <span class="mcd" data-cds="${esc(t.meeting.start)}" data-cde="${esc(t.meeting.end || '')}">${esc(meetCD(t.meeting.start, t.meeting.end))}</span></span><span class="mtt">${esc(t.title)}</span>
+      <span class="hint">${t.meeting.where ? '📍 ' + esc(t.meeting.where) + ' · ' : ''}${t.meeting.attendees && t.meeting.attendees.length ? '👥 ' + t.meeting.attendees.length + ' · ' : ''}${t.steps.length ? (dn === t.steps.length ? '✓ prepped' : 'prep ' + dn + '/' + t.steps.length) : 'no prep yet'}</span></button>
+      ${t.meeting.link && !past ? `<a class="btn sm pri" href="${esc(t.meeting.link)}" target="_blank" rel="noopener">Join</a>` : ''}</div>`;
+  };
+  return `<h2 class="vt">Meetings</h2>
+  <div class="repnav"><button class="btn sm" data-act="mprev" aria-label="Previous week">‹ Prev</button><b>${esc(lbl)}</b><button class="btn sm" data-act="mnext">Next ›</button>${meetOff !== 0 ? '<button class="btn sm" data-act="mthis">This week</button>' : ''}</div>
+  <p class="hint" style="margin:8px 0">${ms.length} meeting${ms.length === 1 ? '' : 's'} ${meetOff === 0 ? 'this week' : meetOff === 1 ? 'next week' : meetOff === -1 ? 'last week' : 'that week'}. Tap one for its prep brief.</p>
+  ${days.map(dk => { const dd = ms.filter(t => ymd(new Date(t.meeting.start)) === dk); return `<div class="grp ${dk === todayStr() ? 'td' : ''}">${fmtDay(dk)} · ${dd.length}</div><div class="card">${dd.map(row).join('')}</div>`; }).join('') || '<div class="empty">No meetings this week. Use the ✉ button to add one from an Outlook invite.</div>'}`;
 }
 
 /* ---------- weekly report ---------- */
@@ -352,23 +388,24 @@ function syncCard() {
   return `<div class="card sync"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>☁ Sync</b><button class="btn sm" data-act="syncnow" ${syncing ? 'disabled' : ''}>${syncing ? 'Syncing…' : 'Sync now'}</button></div>
     ${row('Google Drive', true, settings.driveLast || settings.lastSync, settings.driveErr)}
     ${row('Google Calendar', !!settings.calendar, settings.calLast, settings.calErr)}
-    ${row('Google Tasks', !!settings.gtasks, settings.gtLast, settings.gtErr)}</div>`;
+    ${row('Google Tasks', !!settings.gtasks, settings.gtLast, settings.gtErr)}
+    ${settings.calIn ? row('Other calendars (in)', true, settings.cinLast, settings.cinErr) : ''}</div>`;
 }
 function viewDash() {
-  const td = todayStr(), now = new Date(), open = live().filter(t => !t.done);
+  const td = todayStr(), now = new Date(), open = live().filter(t => !t.done && !t.ce);
   const overdue = open.filter(t => t.due && t.due < td).sort(byDue), dueToday = open.filter(t => t.due === td);
   const wk = open.filter(t => t.due > td && t.due <= addDaysStr(td, 7)).sort(byDue);
   const doneWeek = live().filter(t => t.done && t.doneAt >= Date.now() - 7 * DAY).length;
   const hr = now.getHours(), greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
-  const meetings = open.filter(t => t.meeting && dueDT(t) && new Date(t.meeting.end || t.meeting.start) >= now).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
+  const meetings = live().filter(t => !t.done && t.meeting && dueDT(t) && new Date(t.meeting.end || t.meeting.start) >= now).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
   const nm = meetings[0];
-  const prepNeeded = meetings.filter(m => new Date(m.meeting.start) - now < 3 * DAY && (m.steps.length === 0 || m.steps.some(s => !s.done)));
+  const prepNeeded = meetings.filter(m => !(listById(m.list) || {}).noReport && new Date(m.meeting.start) - now < 3 * DAY && (m.steps.length === 0 || m.steps.some(s => !s.done)));
   let nextCard = '';
   if (nm) {
     const st = new Date(nm.meeting.start), done = nm.steps.filter(s => s.done).length;
-    nextCard = `<div class="card next"><h3>Next meeting <span>${countdown(st - now)}</span></h3><div class="big">${esc(nm.title)}</div>
+    nextCard = `<div class="card next"><h3 data-go="meetings" style="cursor:pointer">Next meeting <span data-cds="${esc(nm.meeting.start)}" data-cde="${esc(nm.meeting.end || '')}">${meetCD(nm.meeting.start, nm.meeting.end)}</span></h3><div class="big" data-go="meetings" style="cursor:pointer">${esc(nm.title)}</div>
       <div class="meta"><span>${fmtDT(st)}</span>${nm.meeting.where ? `<span>📍 ${esc(nm.meeting.where)}</span>` : ''}${nm.meeting.attendees?.length ? `<span>👥 ${nm.meeting.attendees.length}</span>` : ''}</div>
-      <div class="row" style="margin-top:10px">${nm.meeting.link ? `<a class="btn pri" href="${esc(nm.meeting.link)}" target="_blank" rel="noopener">Join</a>` : ''}<button class="btn" data-open="${nm.id}">Open prep brief</button>
+      <div class="row" style="margin-top:10px">${nm.meeting.link ? `<a class="btn pri" href="${esc(nm.meeting.link)}" target="_blank" rel="noopener">Join</a>` : ''}<button class="btn" data-go="meetings">All meetings this week</button><button class="btn" data-open="${nm.id}">Open prep brief</button>
       <span class="hint">${nm.steps.length ? `Prep ${done}/${nm.steps.length}` : 'No prep checklist yet'}</span></div></div>`;
   }
   const starred = open.filter(t => t.star).sort(byDue);
@@ -437,6 +474,7 @@ function renderDrawer() {
   const keep = document.activeElement && el.contains(document.activeElement) ? document.activeElement.id : '';
   el.innerHTML = `<div class="dh"><button class="btn sm" data-act="closedrawer">← Close</button><div class="row"><button class="btn sm" data-done="${t.id}">${t.done ? 'Reopen' : 'Mark done'}</button><button class="btn sm danger" data-act="deltask" data-id="${t.id}">Delete</button></div></div>
   <div class="fld"><textarea class="titlein" id="f-title" rows="1" aria-label="Task title">${esc(t.title)}</textarea></div>
+  ${t.ce ? '<p class="hint" style="margin-top:-6px">📅 From Google Calendar — change the title or time in Google Calendar. Your prep steps and notes stay here.</p>' : ''}
   ${t.done ? `<div class="fld"><label>Completed on</label><input type="date" id="f-doneat" value="${t.doneAt ? doneDay(t) : ''}"></div>` : ''}
   <div class="row"><button class="btn sm ${t.star ? 'pri' : ''}" data-star="${t.id}">${t.star ? '★ Important' : '☆ Mark important'}</button>
     <button class="btn sm ${t.myDay ? 'pri' : ''}" data-act="myday" data-id="${t.id}">☀ ${t.myDay ? 'In My Day' : 'Add to My Day'}</button></div>
@@ -502,25 +540,26 @@ function openBulk(text = '') {
   $('#bulkAdd', d).onclick = () => { if (!parsed.length) return; const made = addTasks(parsed, { list: $('#bulkList', d).value }); d.close(); toast(`Added ${made.length} task${made.length > 1 ? 's' : ''}`); };
 }
 function openMessage(text = '') {
-  const d = modal(`<h2>Add from an email or meeting invite</h2><p class="hint">In Outlook (Microsoft 365) select the email or invite, copy it (<b>Ctrl/⌘+A, Ctrl/⌘+C</b>) and paste below. Or drop an Outlook <code>.ics</code> invite file. On Android/desktop you can also use <b>Share → DennisDo</b>.</p>
+  const d = modal(`<h2>Add a meeting</h2><p class="hint">In Outlook (Microsoft 365) open the meeting invite, copy it (<b>Ctrl/⌘+A, Ctrl/⌘+C</b>) and paste below. Or drop an Outlook <code>.ics</code> invite file. On Android/desktop you can also use <b>Share → DennisDo</b>.</p>
     <textarea id="msgText" placeholder="Paste the email or invite here…"></textarea>
     <div class="row"><button class="btn sm" id="msgPaste">Paste from clipboard</button><label class="btn sm">Choose .ics file<input type="file" id="icsFile" accept=".ics,text/calendar" hidden></label></div>
     <div id="msgPrev"></div><div class="row" style="justify-content:flex-end"><button class="btn" id="msgCancel">Cancel</button><button class="btn pri" id="msgAdd" disabled>Add</button></div>`);
   const ta = $('#msgText', d), prev = $('#msgPrev', d), addBtn = $('#msgAdd', d); ta.value = text;
-  let items = [];
+  let items = []; const invite0 = m => m.kind === 'invite';
   const show = list => {
     items = list; addBtn.disabled = !items.length;
     prev.innerHTML = items.map((m, mi) => {
       const invite = m.kind === 'invite';
       const when = m.when ? (m.when.allDay ? fmtDay(ymd(m.when.start)) : fmtDT(m.when.start)) : '';
+      const whenFld = m.when ? '' : `<div class="two"><div class="fld"><label>Date (not found in the text)</label><input type="date" class="mdate"></div><div class="fld"><label>Start time</label><input type="time" class="mtime" value="09:00"></div></div>`;
       return `<div class="card" style="margin-bottom:8px" data-mi="${mi}"><div class="row" style="justify-content:space-between"><span class="pill">${invite ? '📅 Meeting' : '✉ Email'}</span><span class="hint">${esc(when)}</span></div>
-      <div class="fld"><label>Task title</label><input type="text" class="mtitle" value="${esc((invite ? '' : 'Follow up: ') + m.subject)}"></div>
-      ${invite ? `<div class="hint">${m.where ? '📍 ' + esc(m.where) + ' · ' : ''}${m.people.length} attendee(s)${m.agenda.length ? ' · agenda found (' + m.agenda.length + ')' : ''}${m.link ? ' · join link found' : ''}</div>
+      <div class="fld"><label>Meeting title</label><input type="text" class="mtitle" value="${esc((invite ? '' : 'Follow up: ') + m.subject)}"></div>${whenFld}
+      ${invite ? `<div class="hint">${m.where ? '📍 ' + esc(m.where) + ' · ' : ''}${m.people.length} attendee(s)${m.agenda.length ? ' · agenda found (' + m.agenda.length + ')' : ''}${m.link ? ' · join link found' : ' · no join link found'}</div>
       <label class="hint"><input type="checkbox" class="mprep" checked> Add prep checklist</label>` : `<div class="hint">${m.from ? 'From ' + esc(m.from.replace(/<[^>]*>/g, '').trim()) : ''}</div>`}
       ${m.actions.length ? `<div class="hint" style="margin-top:6px">Action items found — tick to add as separate tasks:</div>${m.actions.map((a, ai) => `<label class="pr" style="display:flex;gap:8px"><input type="checkbox" class="mact" data-ai="${ai}" checked><input type="text" class="mactt" data-ai="${ai}" value="${esc(a)}" style="flex:1;border:0;background:none"></label>`).join('')}` : ''}</div>`;
     }).join('') || '<div class="hint">Paste something to see what I find.</div>';
   };
-  const parse = () => { const v = ta.value.trim(); if (!v) return show([]); if (/BEGIN:VEVENT/.test(v)) return show(P.parseICS(v)); show([P.parseMessage(v)]); };
+  const parse = () => { const v = ta.value.trim(); if (!v) return show([]); if (/BEGIN:VEVENT/.test(v)) return show(P.parseICS(v)); show([P.parseMessage(v, undefined, true)]); };
   ta.addEventListener('input', parse); parse(); ta.focus();
   $('#msgCancel', d).onclick = () => d.close();
   $('#msgPaste', d).onclick = async () => { try { ta.value = await navigator.clipboard.readText(); parse(); } catch { toast('Clipboard blocked — paste with Ctrl/⌘+V'); } };
@@ -528,7 +567,9 @@ function openMessage(text = '') {
   addBtn.onclick = () => { try {
     let n = 0;
     items.forEach((m, mi) => {
-      const box = $(`[data-mi="${mi}"]`, d), title = $('.mtitle', box).value.trim() || m.subject, invite = m.kind === 'invite';
+      const box = $(`[data-mi="${mi}"]`, d);
+      if (invite0(m) && !m.when) { const dv = $('.mdate', box).value, tv = $('.mtime', box).value || '09:00'; if (!dv) throw new Error('pick a date for “' + m.subject + '”'); const st = new Date(dv + 'T' + tv); m.when = { start: st, end: new Date(st.getTime() + 3600e3), allDay: false }; }
+      const title = $('.mtitle', box).value.trim() || m.subject, invite = m.kind === 'invite';
       const extra = { notes: invite ? '' : `From: ${(m.from || '').replace(/<[^>]*>/g, '').trim()}\n\n${m.body}`.trim(), source: invite ? 'Meeting invite' : 'Email: ' + m.subject };
       if (invite) {
         extra.meeting = { start: m.when.start.toISOString(), end: m.when.end ? m.when.end.toISOString() : '', allDay: m.when.allDay, where: m.where, link: m.link, organizer: m.organizer, attendees: m.people, agenda: m.agenda };
@@ -540,7 +581,7 @@ function openMessage(text = '') {
       $$('.mact', box).forEach(cb => { if (!cb.checked) return; const txt = $(`.mactt[data-ai="${cb.dataset.ai}"]`, box).value; const pl = P.parseLine(txt); pl.source = ''; pl.extra = { source: invite ? 'Meeting: ' + m.subject : 'Email: ' + m.subject }; addTasks([pl]); n++; });
     });
     d.close(); toast(`Added ${n} task${n > 1 ? 's' : ''}`);
-  } catch (err) { console.warn(err); toast('Couldn’t add that: ' + err.message); } };
+  } catch (err) { console.warn(err); toast('Couldn’t add that — ' + err.message); } };
 }
 function askName(title, val, cb) {
   const d = modal(`<h2>${esc(title)}</h2><input id="nm" class="fld" style="border:1px solid var(--line);border-radius:9px;padding:9px" value="${esc(val)}"><div class="row" style="justify-content:flex-end"><button class="btn" id="c">Cancel</button><button class="btn pri" id="o">Save</button></div>`);
@@ -570,6 +611,12 @@ function viewSettings() {
     <div class="row"><button class="btn ${settings.gtasks ? '' : 'pri'}" data-act="gtoggle">${settings.gtasks ? 'Turn off Google Tasks sync' : 'Turn on Google Tasks sync'}</button>${settings.gtasks ? '<button class="btn" data-act="syncnow">Sync now</button>' : ''}<span class="hint">${settings.gtasks ? (settings.gtErr ? '⚠ ' + esc(settings.gtErr) : (settings.gtLast ? 'Last synced ' + new Date(settings.gtLast).toLocaleString() : 'Waiting for first sync')) : 'Off on this device'}</span></div>
     <p class="hint">Turning it on sends your open tasks (and ones finished in the last 30 days) to Google Tasks, and imports your open Google tasks. You'll be asked to approve one extra permission. Turn it on once per device.</p>
     <details style="margin-top:10px"><summary class="hint">One-time setup in your Google project</summary><ol class="hint"><li>console.cloud.google.com → APIs &amp; Services → Library → enable <b>Google Tasks API</b>.</li><li>OAuth consent screen → Data access / Scopes → add <span class="code">…/auth/tasks</span>.</li><li>Come back here and turn it on, then approve the new permission.</li></ol></details></div>
+  <div class="card sect"><h3>Google Calendar · show my other calendars</h3>
+    <p class="hint">Pulls events from the calendars you tick (your main one, Purdue, shared calendars…) into the <b>Meetings</b> view, the Next meeting card and the dashboard, with join links and a prep checklist. Each calendar gets its own list. Google stays in charge: changes there show up here, and nothing here is written back to those calendars. Ended meetings check themselves off. They don't clutter Today/Planned, and calendars other than your main one start out excluded from the Weekly report.</p>
+    <div class="row"><button class="btn ${settings.calIn ? '' : 'pri'}" data-act="cintoggle">${settings.calIn ? 'Turn off' : 'Turn on'}</button>${settings.calIn ? '<button class="btn" data-act="syncnow">Sync now</button>' : ''}<span class="hint">${settings.calIn ? (settings.cinErr ? '⚠ ' + esc(settings.cinErr) : (settings.cinLast ? 'Last synced ' + new Date(settings.cinLast).toLocaleString() : 'Waiting for first sync')) : 'Off on this device'}</span></div>
+    ${settings.calIn ? ((settings.calList || []).length ? `<div class="grp" style="margin-top:12px">Calendars to show</div>${settings.calList.map((c, i) => `<label class="hint" style="display:flex;gap:8px;align-items:center;padding:4px 0"><input type="checkbox" id="cs-${i}" ${(db.prefs.calSel || []).includes(c.id) ? 'checked' : ''}><span style="color:${esc(c.color || '#888')}">●</span> ${esc(c.name)}${c.primary ? ' <i>(main)</i>' : ''}</label>`).join('')}` : '<p class="hint">Your calendars will be listed here after the first sync.</p>') : ''}
+    <p class="hint">Turning it on asks for one extra read-only permission (once per device). Reminder events the app creates on your main calendar are not imported back.</p>
+    <details style="margin-top:10px"><summary class="hint">One-time setup in your Google project</summary><ol class="hint"><li>OAuth consent screen → Data access / Scopes → add <span class="code">…/auth/calendar.calendarlist.readonly</span> (the Calendar API is already enabled from Cloud sync).</li><li>Come back here, turn it on, and approve the new permission.</li></ol></details></div>
   <div class="card sect"><h3>Notifications</h3>
     <p class="hint">Status: <b>${notif}</b>. The app alerts you while it's open or running in the background. For alerts when it's fully closed, keep “Put reminders on my Google Calendar” on — the Google Calendar app delivers those on every device.</p>
     <div class="row"><button class="btn" data-act="notify">Enable notifications</button><button class="btn" data-act="testnotify">Send test</button></div></div>
@@ -583,6 +630,13 @@ function viewSettings() {
 function settingsChange(e) {
   const id = e.target.id;
   if (id === 'l-rep') { const l = db.lists.find(x => x.id === e.target.dataset.id); if (l) { l.noReport = !e.target.checked; l.updated = Date.now(); commit(); toast(l.noReport ? 'Hidden from the Weekly report' : 'Included in the Weekly report'); } return; }
+  if (id.startsWith('cs-')) {
+    const c = (settings.calList || [])[+id.slice(3)]; if (!c) return;
+    const sel = new Set(db.prefs.calSel || []); e.target.checked ? sel.add(c.id) : sel.delete(c.id);
+    db.prefs.calSel = [...sel]; db.prefs.updated = Date.now();
+    const l = db.lists.find(x => x.cal === c.id); if (l && l.deleted && e.target.checked) { l.deleted = false; l.updated = Date.now(); }
+    commit(); toast(e.target.checked ? 'Importing “' + c.name + '” on the next sync' : 'Stopped importing “' + c.name + '” (items already imported stay)'); return;
+  }
   if (id === 's-client') { settings.clientId = e.target.value.trim(); saveSettings(); }
   else if (id === 's-cal') { settings.calendar = e.target.checked; saveSettings(); }
   else if (id.startsWith('p-')) {
@@ -625,7 +679,7 @@ function merge(local, remote) {
 
 /* ================= sync: Google ================= */
 const SCOPES_BASE = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.events';
-const scopes = () => SCOPES_BASE + (settings.gtasks ? ' https://www.googleapis.com/auth/tasks' : '');
+const scopes = () => SCOPES_BASE + (settings.gtasks ? ' https://www.googleapis.com/auth/tasks' : '') + (settings.calIn ? ' https://www.googleapis.com/auth/calendar.calendarlist.readonly' : '');
 let tok = '', tokExp = 0, gClient = null, syncing = false, syncTimer = null, syncMsg = '';
 const loadGIS = () => new Promise((res, rej) => {
   if (window.google && google.accounts && google.accounts.oauth2) return res();
@@ -676,6 +730,11 @@ async function syncNow(interactive = false) {
     if (settings.gtasks) { // Google Tasks problems never block Drive / Calendar sync
       try { const r = await syncGTasks(); gtChanged = r.changed; settings.gtErr = r.warn || ''; settings.gtLast = Date.now(); if (r.changed) { persist(); } }
       catch (e) { console.warn(e); settings.gtErr = e.message; if (interactive) toast(e.message); }
+      saveSettings();
+    }
+    if (settings.calIn) { // reading your other calendars never blocks the other syncs either
+      try { const r = await syncCalIn(); if (r.changed) { gtChanged = true; persist(); } settings.cinErr = r.warn || ''; settings.cinLast = Date.now(); }
+      catch (e) { console.warn(e); settings.cinErr = e.message; if (interactive) toast(e.message); }
       saveSettings();
     }
     if (!f || m.localNewer || gtChanged) await driveWrite(f ? f.id : null, db);
@@ -753,7 +812,7 @@ const gtBody = (t, create) => {
   if (t.done) b.completed = new Date(t.doneAt || Date.now()).toISOString(); else if (!create) b.completed = null;
   return b;
 };
-const gtSkip = t => /^welcome\d/.test(t.id) || t.list === 'gs'; // the built-in Getting started tips stay on this app
+const gtSkip = t => /^welcome\d/.test(t.id) || t.list === 'gs' || !!t.ce; // the built-in Getting started tips stay on this app
 function gtApply(t, g, kids) {
   t.title = g.title || t.title;
   const gn = g.notes || '';
@@ -786,12 +845,12 @@ async function syncGTasks() {
     let l = db.lists.find(x => x.gl === g.id);
     if (!l) {
       const gn = gtNorm(g.title) === 'mytasks' ? 'tasks' : gtNorm(g.title);
-      l = db.lists.find(x => !x.deleted && !x.gl && gtNorm(x.name) === gn);
+      l = db.lists.find(x => !x.deleted && !x.gl && !x.cal && gtNorm(x.name) === gn);
       if (l) { l.gl = g.id; bump(l); }
       else { l = { id: uid(), name: g.title || 'Google Tasks', color: COLORS[lists().length % COLORS.length], updated: Date.now(), gl: g.id }; db.lists.push(l); changed = true; }
     }
   }
-  for (const l of db.lists) if (!l.deleted && !l.gl && l.id !== 'gs') {
+  for (const l of db.lists) if (!l.deleted && !l.gl && l.id !== 'gs' && !l.cal) {
     const r = await w('POST', '/users/@me/lists', { title: l.name.slice(0, 1000) });
     if (r && r.id) { l.gl = r.id; bump(l); }
   }
@@ -895,6 +954,83 @@ async function syncGTasks() {
   return { changed, warn };
 }
 
+/* ================= Google Calendar -> app (read-only import of chosen calendars) ================= */
+// Each chosen calendar becomes a list (list.cal = calendar id); each event becomes a meeting item (task.ce = "calendarId|eventId").
+// Google is the source of truth for title/time/place/link. Prep steps and notes stay in the app. Nothing is ever written back to those calendars.
+const CAL = 'https://www.googleapis.com/calendar/v3';
+const MIRROR_ID = /^dd[0-9a-f]{12}$/; // reminder events this app creates itself — never imported back
+async function calGet(path) {
+  const r = await gfetch(CAL + path);
+  if (r.status === 401 || r.status === 403) {
+    let raw = ''; try { raw = await r.text(); } catch {}
+    if (/SCOPE_INSUFFICIENT|insufficient/i.test(raw)) throw new Error('Google didn’t grant the calendar-list permission. Add the …/auth/calendar.calendarlist.readonly scope on the OAuth consent screen, then turn this off and on again and approve it.');
+    throw new Error('Google Calendar refused access (' + r.status + '). Check the Calendar API is enabled and the scope is on the consent screen, then turn this off and on again.');
+  }
+  if (r.status === 404 || r.status === 410) return null;
+  if (!r.ok) throw new Error('Google Calendar error ' + r.status);
+  return r.json();
+}
+const stripHtml = h => (h || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\n{3,}/g, '\n\n').trim();
+function evFields(ev) {
+  const allDay = !ev.start.dateTime, st = allDay ? new Date(ev.start.date + 'T00:00:00') : new Date(ev.start.dateTime);
+  let en = ev.end ? (allDay ? new Date(new Date(ev.end.date + 'T00:00:00').getTime() - 1) : new Date(ev.end.dateTime)) : null;
+  if (en && en < st) en = st;
+  const desc = stripHtml(ev.description), where = (ev.location || '').trim();
+  const ep = ((ev.conferenceData || {}).entryPoints || []).find(x => x.entryPointType === 'video');
+  const link = ev.hangoutLink || (ep && ep.uri) || ((where + ' ' + desc).match(/https?:\/\/[^\s<>")\]]*(teams\.microsoft\.com|teams\.live\.com|zoom\.us|webex\.com|meet\.google\.com)[^\s<>")\]]*/i) || [''])[0];
+  const attendees = (ev.attendees || []).filter(a => !a.resource).map(a => a.displayName || a.email).slice(0, 25);
+  const org = ev.organizer ? (ev.organizer.displayName || ev.organizer.email || '') : '';
+  return { title: ev.summary || '(no title)', due: ymd(st), time: allDay ? '' : `${p2(st.getHours())}:${p2(st.getMinutes())}`, desc,
+    meeting: { start: st.toISOString(), end: en ? en.toISOString() : '', allDay, where, link, organizer: org, attendees, agenda: [] } };
+}
+const evSig = (title, due, time, m) => JSON.stringify([title, due, time, m.start, m.end, m.allDay, m.where, m.link, (m.attendees || []).length, m.organizer]);
+async function syncCalIn() {
+  const now = Date.now(); let changed = false, warn = '';
+  const cl = await calGet('/users/me/calendarList?minAccessRole=reader&maxResults=250'); if (!cl) throw new Error('Couldn’t read your calendar list');
+  const cals = (cl.items || []).filter(c => !c.deleted).map(c => ({ id: c.id, name: c.summaryOverride || c.summary || c.id, color: c.backgroundColor || '', primary: !!c.primary }));
+  settings.calList = cals; saveSettings();
+  if (!Array.isArray(db.prefs.calSel)) { const pr = cals.find(c => c.primary); db.prefs.calSel = pr ? [pr.id] : []; db.prefs.updated = now; changed = true; }
+  const byCe = new Map(db.tasks.filter(t => t.ce).map(t => [t.ce, t]));
+  const tMin = new Date(now - 7 * DAY).toISOString(), tMax = new Date(now + 60 * DAY).toISOString(), gone = [];
+  let inWin = 0;
+  for (const cal of cals.filter(c => db.prefs.calSel.includes(c.id))) {
+    let l = db.lists.find(x => x.cal === cal.id);
+    if (!l) { l = { id: uid(), name: cal.primary ? 'Calendar' : cal.name, color: cal.color || COLORS[lists().length % COLORS.length], updated: now, cal: cal.id, noReport: !cal.primary }; db.lists.push(l); changed = true; }
+    if (l.deleted) continue; // you deleted that list here: stop importing it (tick the calendar again in Settings to bring it back)
+    let pt = '', pages = 0;
+    do {
+      const j = await calGet(`/calendars/${encodeURIComponent(cal.id)}/events?singleEvents=true&showDeleted=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(tMin)}&timeMax=${encodeURIComponent(tMax)}${pt ? '&pageToken=' + encodeURIComponent(pt) : ''}`);
+      if (!j) break; pt = j.nextPageToken || ''; pages++;
+      for (const ev of j.items || []) {
+        if (MIRROR_ID.test(ev.id || '')) continue;
+        const key = cal.id + '|' + ev.id, t = byCe.get(key);
+        const me = (ev.attendees || []).find(a => a.self), cancelled = ev.status === 'cancelled' || (me && me.responseStatus === 'declined');
+        if (cancelled) { if (t && !t.deleted) gone.push(t); continue; }
+        if (!ev.start) continue;
+        inWin++;
+        const f = evFields(ev);
+        if (!t) {
+          const nt = newTask({ title: f.title, list: l.id, due: f.due, time: f.time, remind: null, source: 'Calendar: ' + l.name, ce: key, notes: f.desc.slice(0, 800), meeting: f.meeting });
+          db.tasks.push(nt); byCe.set(key, nt); changed = true;
+        } else if (!t.deleted) {
+          if (evSig(t.title, t.due, t.time, t.meeting || {}) !== evSig(f.title, f.due, f.time, f.meeting)) {
+            t.title = f.title; t.due = f.due; t.time = f.time; t.meeting = { ...(t.meeting || {}), ...f.meeting, agenda: (t.meeting && t.meeting.agenda) || [] };
+            if (t.ad && new Date(f.meeting.end || f.meeting.start) > now) { t.done = false; t.doneAt = 0; t.ad = false; } // rescheduled into the future
+            touch(t); changed = true;
+          }
+        }
+      }
+    } while (pt && pages < 4);
+    if (pt) warn = 'Some calendars have more events than I load at once; showing the earliest ones.';
+  }
+  const nLinked = db.tasks.filter(t => t.ce && !t.deleted).length;
+  if (gone.length > Math.max(5, Math.round(nLinked * 0.4))) warn = `${gone.length} calendar events look cancelled at once, so I kept them here. If that's right, delete them here too.`;
+  else gone.forEach(t => { t.deleted = true; touch(t); changed = true; });
+  // meetings that already ended are checked off automatically
+  db.tasks.forEach(t => { if (t.ce && !t.done && !t.deleted && t.meeting) { const e = +new Date(t.meeting.end || t.meeting.start); if (e < now) { t.done = true; t.doneAt = e; t.ad = true; touch(t); changed = true; } } });
+  return { changed, warn };
+}
+
 /* ================= notifications (while the app is open / backgrounded) ================= */
 async function notify(title, body, id) {
   try {
@@ -946,7 +1082,13 @@ function doAct(a, id) {
     live().filter(t => t.list === l.id).forEach(t => { t.deleted = true; touch(t); }); l.deleted = true; l.updated = Date.now(); commit(); navTo('dash');
   } else if (a === 'clearDone') { if (!confirm('Delete all completed tasks?')) return; live().filter(t => t.done).forEach(t => { t.deleted = true; touch(t); }); commit(); }
   else if (a === 'gconnect') { settings.clientId = ($('#s-client')?.value || settings.clientId).trim(); saveSettings(); syncNow(true); }
+  else if (a === 'mprev') { meetOff--; renderView(); } else if (a === 'mnext') { meetOff++; renderView(); } else if (a === 'mthis') { meetOff = 0; renderView(); }
   else if (a === 'syncnow') syncNow(true);
+  else if (a === 'cintoggle') {
+    if (!settings.calIn && (!settings.clientId || !settings.gConnected)) return toast('Connect Google sync first (card above)');
+    settings.calIn = !settings.calIn; settings.cinErr = ''; saveSettings(); tok = ''; gClient = null; render();
+    if (settings.calIn) syncNow(true); else toast('Calendar import is off. Items already imported stay.');
+  }
   else if (a === 'gtoggle') {
     if (!settings.gtasks && (!settings.clientId || !settings.gConnected)) return toast('Connect Google sync first (card above)');
     settings.gtasks = !settings.gtasks; settings.gtErr = ''; saveSettings(); tok = ''; gClient = null; render();
@@ -1022,7 +1164,7 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
     rs(location.pathname + '#/dash'); setTimeout(() => (/\n/.test(txt) ? openMessage(txt) : openMessage(txt)), 300);
   } else if (st.get('add')) { rs(location.pathname + '#/dash'); setTimeout(() => qa.focus(), 200); }
   const m = location.hash.match(/^#\/task\/(\w+)/); if (m && byId(m[1])) { openTask(m[1]); rs('#/dash'); }
-  render(); checkReminders(); setInterval(checkReminders, 30000);
+  render(); checkReminders(); setInterval(checkReminders, 30000); setInterval(tickCountdowns, 20000);
   setInterval(() => { if (!document.hidden && settings.gConnected) syncNow(false); }, 120000);
   if (settings.gConnected) syncNow(false);
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -1036,6 +1178,14 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
   window.__dd = { get db() { return db; }, P, addTasks, merge };
 })();
 })();
+
+/* t12 marker */
+
+/* t12 marker */
+
+/* t12 marker */
+
+/* t12 marker */
 
 /* t12 marker */
 

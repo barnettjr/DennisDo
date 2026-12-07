@@ -157,7 +157,7 @@
   const bulletStrip = l => l.replace(/^\s*(?:[-*•▪◦·]|\d{1,2}[.)]|\[[ xX]?\])\s*/, '').trim();
   const splitPeople = v => (v || '').split(/;|\n/).flatMap(x => x.includes('<') || x.includes(';') || !/,/.test(x) ? [x] : x.split(',')).map(x => x.replace(/<[^>]*>/g, '').replace(/["']/g, '').replace(/\(.*?\)/g, '').trim()).filter(x => x && !/^(none|n\/a)$/i.test(x));
 
-  function parseMessage(text, now) {
+  function parseMessage(text, now, asMeeting) {
     now = now || new Date();
     text = String(text || '').replace(/\r/g, '').trim();
     const lines = text.split('\n');
@@ -176,7 +176,8 @@
     if (!subject) subject = (bodyLines.find(l => l.trim()) || 'Untitled').trim().slice(0, 100);
     subject = subject.replace(/^((re|fw|fwd)\s*:\s*)+/i, '').trim();
 
-    const links = (text.match(LINK_RE) || []).map(u => u.replace(/[.,;]+$/, ''));
+    const unSafe = u => { try { const x = new URL(u); if (/safelinks\.protection\.outlook\.com$/i.test(x.hostname) && x.searchParams.get('url')) return x.searchParams.get('url'); } catch {} return u; };
+    const links = (text.match(LINK_RE) || []).map(u => unSafe(u.replace(/[.,;]+$/, '')));
     const link = links.find(u => MEET_RE.test(u)) || '';
     const where = (h.where || h.location || '').trim();
     const people = [...new Set([...splitPeople(h.required), ...splitPeople(h.optional), ...splitPeople(h.attendees), ...splitPeople(h.to), ...splitPeople(h.cc)])].slice(0, 25);
@@ -194,7 +195,7 @@
         const w = parseDateTimeText(l.replace(/^[^:]{0,20}:\s+(?=[A-Za-z]{3,9},?\s)/, ''), now); if (w) { when = w; break; }
       }
     }
-    const isInvite = !!when || false;
+    const isInvite = !!asMeeting || !!when;
     const sent = !isInvite ? parseDateTimeText(h.sent || h.date, now) : null;
 
     // agenda
