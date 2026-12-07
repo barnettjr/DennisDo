@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.07-c'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.07-e'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -13,6 +13,28 @@ const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames c
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+// Turn URLs and e-mail addresses in plain text into links (text is escaped first).
+const linkify = s => esc(s).replace(/(https?:\/\/[^\s<]+|www\.[^\s<]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,})/g, m => {
+  const t = (m.match(/(?:[.,;:!?)\]]|&quot;|&#39;)+$/) || [''])[0], u = t ? m.slice(0, -t.length) : m;
+  const href = /^https?:/i.test(u) ? u : /@/.test(u) && !/^www\./i.test(u) ? 'mailto:' + u : 'https://' + u;
+  return `<a href="${href}" target="_blank" rel="noopener noreferrer" title="${href}">${/^https?:/i.test(u) ? shortUrl(u, 60) : u}</a>${t}`;
+});
+// "https://outlook.office.com/mail/MBX%3Abc8…/applink/…" -> "outlook.office.com/mail/MBX%3Abc8…"
+function shortUrl(u, n) { const x = u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''); return x.length > n ? x.slice(0, n - 1) + '…' : x; }
+function linkLabel(u) {
+  let h = ''; try { h = new URL(u).hostname.replace(/^www\./, ''); } catch { return 'Link'; }
+  const L = [[/teams\.(microsoft|live)\.com/, 'Teams'], [/zoom\.us$/, 'Zoom'], [/meet\.google\.com/, 'Google Meet'], [/webex\.com/, 'Webex'], [/outlook\.(office|live)\.com|office365\.com/, /\/mail\//.test(u) ? 'Outlook email' : /calendar/.test(u) ? 'Outlook calendar' : 'Outlook'],
+    [/sharepoint\.com/, 'SharePoint'], [/onedrive|1drv\.ms/, 'OneDrive'], [/docs\.google\.com/, 'Google Docs'], [/drive\.google\.com/, 'Google Drive'], [/github\.com/, 'GitHub'], [/servicenow|service-now/, 'ServiceNow'], [/atlassian|jira/, 'Jira']];
+  const m = L.find(([re]) => re.test(h)); return m ? m[1] : h;
+}
+function taskLinks(t) {
+  const seen = new Set(), out = [];
+  const add = (u, src) => { u = u.replace(/(?:[.,;:!?)\]]|&quot;|&#39;)+$/, ''); if (!/^https?:/i.test(u)) u = 'https://' + u; if (seen.has(u)) return; seen.add(u); out.push({ url: u, label: linkLabel(u), src }); };
+  if (t.meeting && t.meeting.link) add(t.meeting.link, 'join');
+  [[t.title, ''], [t.notes, ''], ...(t.steps || []).map(x => [x.t, ''])].forEach(([txt]) => (String(txt || '').match(/https?:\/\/[^\s<>"]+|www\.[^\s<>"]+/gi) || []).forEach(u => add(u)));
+  return out;
+}
+const linksHTML = ls => ls.map(l => `<div class="lrow"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}"><b>${esc(l.src === 'join' ? 'Join · ' + l.label : l.label)}</b><span>${esc(shortUrl(l.url, 70))}</span></a><button class="btn sm" data-copy="${esc(l.url)}" title="Copy link">Copy</button></div>`).join('');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => { const a = new Uint8Array(6); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2, '0')).join(''); };
 const p2 = n => String(n).padStart(2, '0');
@@ -486,7 +508,8 @@ function renderDrawer() {
   <div class="two"><div class="fld"><label>Priority</label><select id="f-pri">${['None', 'Low', 'Medium', 'High'].map((n, i) => `<option value="${i}" ${t.priority === i ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fld"><label>List</label><select id="f-list">${lists().map(l => `<option value="${l.id}" ${t.list === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div></div>
   <div class="fld"><label>Tags (comma separated)</label><input id="f-tags" value="${esc(t.tags.join(', '))}"></div>
-  <div class="fld"><label>Notes</label><textarea id="f-notes">${esc(t.notes)}</textarea></div>
+  <div class="fld"><label>Notes</label><div id="f-notesv" class="notesv" hidden></div><textarea id="f-notes">${esc(t.notes)}</textarea></div>
+  <details class="linkbox" id="f-links" hidden><summary></summary><div class="linklist"></div></details>
   <div class="fld"><label>Steps</label><div id="steps">${t.steps.map((s, i) => `<div class="step ${s.done ? 'done' : ''}"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''}><input type="text" data-steptext="${i}" value="${esc(s.t)}"><button class="st" data-stepdel="${i}">✕</button></div>`).join('')}
     <div class="step"><span>＋</span><input type="text" id="f-newstep" placeholder="Add a step and press Enter"></div></div></div>
   <details class="prep" ${t.meeting ? 'open' : ''}><summary>${t.meeting ? 'Meeting prep brief' : 'Prep brief'}</summary>${prepHTML(t)}</details>`;
@@ -494,6 +517,17 @@ function renderDrawer() {
     const ro = isRO(t);
     $$('input,select,textarea', el).forEach(n => { if (ro || n.id === 'f-list' || n.id === 'f-repeat') n.disabled = true; });
     if (ro) $$('[data-stepdel],[data-act=addprep]', el).forEach(n => n.remove());
+  }
+  { // notes with links show as readable, clickable text; tap anywhere else in them to edit
+    const nv = $('#f-notesv', el), nt = $('#f-notes', el);
+    const showView = () => { const lk = linkify(nt.value); if (lk.includes('<a ')) { nv.innerHTML = lk; nv.hidden = false; nt.hidden = true; return true; } return false; };
+    const ld = $('#f-links', el);
+    const fillLinks = () => { const ls = taskLinks({ ...t, notes: nt.value }); ld.hidden = !ls.length; if (!ls.length) return; $('summary', ld).textContent = `🔗 Links (${ls.length})`; $('.linklist', ld).innerHTML = linksHTML(ls); if (!ld.dataset.init) { ld.open = ls.length <= 3; ld.dataset.init = 1; } };
+    ld.onclick = e => { const b = e.target.closest('[data-copy]'); if (b) { e.preventDefault(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Link copied'), () => toast('Couldn’t copy — long-press the link instead')); } };
+    fillLinks(); let lt; nt.addEventListener('input', () => { clearTimeout(lt); lt = setTimeout(fillLinks, 400); });
+    showView();
+    nv.onclick = e => { if (e.target.closest('a') || nt.disabled) return; nv.hidden = true; nt.hidden = false; autosize(nt); nt.focus(); };
+    nt.addEventListener('blur', showView);
   }
   autosize($('#f-notes', el)); autosize($('#f-title', el), 0);
   if (keep) { const n = $('#' + keep, el); if (n) n.focus(); }
@@ -1323,6 +1357,10 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
   window.__dd = { get db() { return db; }, P, addTasks, merge };
 })();
 })();
+
+/* t12 marker */
+
+/* t12 marker */
 
 /* t12 marker */
 

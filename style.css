@@ -210,3 +210,13 @@ mark{background:#fde68a;color:#1f2937;border-radius:3px;padding:0 1px}
 .mcd{color:var(--mute);font-weight:500;margin-left:6px}.mcd::before{content:'· '}
 .tagchip{display:inline-block;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:1px 9px;margin:2px 2px 0 0;font-size:12px}
 #qawrap .ibtn{padding:0 10px}
+.notesv{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);min-height:44px;cursor:text;line-height:1.45}
+.notesv a{color:var(--brand);text-decoration:underline}.notesv[hidden],textarea[hidden]{display:none!important}
+.linkbox{border:1px solid var(--line);border-radius:10px;margin:8px 0;background:var(--bg)}
+.linkbox>summary{cursor:pointer;padding:9px 12px;font-weight:600;font-size:14px;list-style:none}.linkbox>summary::-webkit-details-marker{display:none}
+.linkbox>summary::after{content:'▸';float:right;color:var(--mute)}.linkbox[open]>summary::after{content:'▾'}
+.linklist{max-height:260px;overflow:auto;border-top:1px solid var(--line)}
+.lrow{display:flex;gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--line)}.lrow:first-child{border-top:0}
+.lrow a{flex:1;min-width:0;display:grid;gap:1px;text-decoration:none;color:inherit}.lrow a b{font-size:14px;color:var(--brand)}
+.lrow a span{font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.linkbox[hidden]{display:none}
