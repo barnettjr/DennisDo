@@ -294,3 +294,41 @@ h2.vt,#side h1,.dlg h2,.fld textarea.titlein,.tile b,.next .big{font-family:var(
 /* list titles are tinted with the list's colour in Classic; the other styles keep titles readable */
 :root[data-style] h2.vt{color:var(--ink)!important}
 :root[data-style=bold] h2.vt{color:var(--brand-ink)!important}
+
+/* ---- The Daily (broadsheet on recycled grey paper) ---- */
+:root[data-style=broadsheet]{--r:0px;--rs:0px;--rd:0px;--rp:0px;--rck:3px;--font:'Inter',system-ui,-apple-system,"Segoe UI",sans-serif;--hfont:'Playfair Display','Source Serif 4',Georgia,serif;--serif:'Source Serif 4',Georgia,serif}
+:root[data-style=broadsheet][data-mode=light]{color-scheme:light;--bg:#e4e4e0;--card:#ececE8;--ink:#151515;--mute:#55554f;--line:#b4b4af;--brand:#b3261e;--brand-ink:#ffffff;--ok:#1b6e3a;--warn:#8a5300;--bad:#b3261e;--hi:#d6d6d1;--shadow:none;
+  --sidebg:#dadad5;--sideink:#222222;--sidemute:#55554f;--sideline:#151515;--sideon:#151515;--sideonink:#ffffff;--sidehover:#cfcfca;--sidebrand:#151515}
+:root[data-style=broadsheet][data-mode=dark]{color-scheme:dark;--bg:#1c1c1b;--card:#232322;--ink:#ecebe6;--mute:#a6a6a0;--line:#444442;--brand:#ff7a6b;--brand-ink:#1c1c1b;--ok:#6ee7a0;--warn:#f0b05a;--bad:#ff8a7e;--hi:#2d2d2b;--shadow:none;
+  --sidebg:#161615;--sideink:#e0dfda;--sidemute:#a6a6a0;--sideline:#5a5a57;--sideon:#ecebe6;--sideonink:#1c1c1b;--sidehover:#262625;--sidebrand:#ecebe6}
+:root[data-style=broadsheet][data-mode=light] body{background-image:radial-gradient(rgba(60,60,55,.07) .7px,transparent .9px),radial-gradient(rgba(255,255,255,.55) .8px,transparent 1px),radial-gradient(rgba(70,70,60,.05) 1.2px,transparent 1.5px);background-size:7px 7px,11px 13px,19px 17px;background-position:0 0,3px 5px,8px 2px}
+:root[data-style=broadsheet] #side h1{font-size:24px;font-weight:900;letter-spacing:-.5px;border-bottom:4px double var(--sideline);padding-bottom:8px;margin:4px 6px 14px}
+:root[data-style=broadsheet] h2.vt{font-size:54px;font-weight:900;letter-spacing:-1.2px;line-height:1.05;border-top:3px solid var(--ink);border-bottom:4px double var(--ink);padding:8px 0 10px;margin:8px 0 10px}
+:root[data-style=broadsheet] .sub{font-family:var(--serif);font-style:italic;font-size:17px}
+:root[data-style=broadsheet] .card{border-color:var(--ink);background:transparent}
+:root[data-style=broadsheet] .card h3,:root[data-style=broadsheet] .grp{letter-spacing:.16em;color:var(--brand)}
+:root[data-style=broadsheet] .ti{font-family:var(--serif);font-size:17.5px;font-weight:600;line-height:1.25}
+:root[data-style=broadsheet] .t{padding:14px 6px}
+:root[data-style=broadsheet] .nav{padding:7px 10px;font-size:13px;letter-spacing:.04em}
+:root[data-style=broadsheet] .btn{letter-spacing:.04em}
+
+/* ---- The Times (tabloid) ---- */
+:root[data-style=tabloid]{--r:0px;--rs:0px;--rd:0px;--rp:0px;--rck:2px;--font:'Inter',system-ui,-apple-system,"Segoe UI",sans-serif;--hfont:'Oswald','Arial Narrow',Impact,sans-serif}
+:root[data-style=tabloid][data-mode=light]{color-scheme:light;--bg:#fbfaf6;--card:#ffffff;--ink:#151515;--mute:#55554f;--line:#d8d4c8;--brand:#b3261e;--brand-ink:#ffffff;--ok:#1b7a3d;--warn:#a35a00;--bad:#b3261e;--hi:#fdecea;--shadow:none;
+  --sidebg:#151515;--sideink:#ffffff;--sidemute:#b5b5b0;--sideline:#3a3a3a;--sideon:#ffffff;--sideonink:#151515;--sidehover:#262626;--sidebrand:#ffffff}
+:root[data-style=tabloid][data-mode=dark]{color-scheme:dark;--bg:#121212;--card:#1b1b1b;--ink:#f5f4ef;--mute:#b0afa8;--line:#3a3a3a;--brand:#ff6b5e;--brand-ink:#1a0b09;--ok:#6ee7a0;--warn:#f5b85c;--bad:#ff8a7e;--hi:#2a1816;--shadow:none;
+  --sidebg:#000000;--sideink:#f5f4ef;--sidemute:#b0afa8;--sideline:#333333;--sideon:#ff6b5e;--sideonink:#121212;--sidehover:#1a1a1a;--sidebrand:#ff6b5e}
+:root[data-style=tabloid] #side h1{background:var(--brand);color:var(--brand-ink);margin:0 0 16px;padding:10px 12px;font-size:22px;font-weight:700;text-transform:uppercase;letter-spacing:.5px}
+:root[data-style=tabloid] #side h1 span{color:inherit}
+:root[data-style=tabloid] h2.vt{font-size:66px;font-weight:700;text-transform:uppercase;line-height:.98;letter-spacing:-1px;border-bottom:5px solid var(--brand);padding-bottom:8px;margin:6px 0 12px}
+:root[data-style=tabloid] .card{border:0;border-bottom:4px solid var(--ink);border-top:4px solid var(--ink);padding:10px 0;background:transparent}
+:root[data-style=tabloid] .card h3,:root[data-style=tabloid] .grp{color:var(--brand);letter-spacing:.14em}
+:root[data-style=tabloid] .card.tg{counter-reset:n;padding:0}
+:root[data-style=tabloid] .card.tg .t{counter-increment:n;align-items:center;border-top:4px solid var(--ink);border-bottom:0;padding:12px 10px;gap:14px}
+:root[data-style=tabloid] .card.tg .t:first-child{border-top:0}
+:root[data-style=tabloid] .card.tg .t::before{content:counter(n);font-family:var(--hfont);font-size:40px;font-weight:700;line-height:1;color:var(--brand);width:34px;text-align:center;flex:none}
+:root[data-style=tabloid] .ti{font-family:var(--hfont);font-size:22px;font-weight:700;text-transform:uppercase;letter-spacing:.3px;line-height:1.15}
+:root[data-style=tabloid] .nav{text-transform:uppercase;letter-spacing:.08em;font-size:12.5px}
+:root[data-style=tabloid] .nav:not(.on){color:var(--sideink)}
+:root[data-style=tabloid] .btn{text-transform:uppercase;letter-spacing:.06em;font-size:12.5px}
+:root[data-style=broadsheet] .sub .btn,:root[data-style=broadsheet] .sub button{font-family:var(--font);font-style:normal;font-size:13px}

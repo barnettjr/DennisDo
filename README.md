@@ -74,4 +74,4 @@ Settings → **Google Calendar · show my other calendars**. Tick the calendars 
 Setup: add scope `https://www.googleapis.com/auth/calendar.calendarlist.readonly` on the OAuth consent screen, turn it on per device and approve the new permission.
 
 ## Appearance
-Settings → Appearance: pick a style (Classic, Calm Paper, Graphite Focus, Bold Color, Editorial Ink). The style syncs to all your devices through Google Drive. Light / dark / auto is per device (Auto follows the device); every style has both.
+Settings → Appearance: pick a style (Classic, Calm Paper, Graphite Focus, Bold Color, Editorial Ink, The Daily, The Times). The style syncs to all your devices through Google Drive. Light / dark / auto is per device (Auto follows the device); every style has both.

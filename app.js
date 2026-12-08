@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.07-m'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.08-a'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -1384,9 +1384,11 @@ const STYLES = {
   paper: ['Calm Paper', 'Warm, soft, serif titles', ['#f6f1e7', '#efe8da', '#fffdf8', '#2b2a26', '#3f6b57'], ['#1b1915', '#211e19', '#24211c', '#ece6d8', '#8fc4a8']],
   graphite: ['Graphite Focus', 'Dense, quick, amber', ['#f4f4f5', '#f4f4f5', '#ffffff', '#18181b', '#b45309'], ['#0b0c0e', '#0b0c0e', '#101114', '#f1f1f3', '#f5a524']],
   bold: ['Bold Color', 'Big banners, rounded cards', ['#f5f4fb', '#231a4a', '#ffffff', '#1b1740', '#6a3df0'], ['#14102b', '#0e0a22', '#1f1a40', '#f0edff', '#a58bff']],
-  editorial: ['Editorial Ink', 'Black and white, ruled', ['#ffffff', '#ffffff', '#ffffff', '#111111', '#c8321e'], ['#121212', '#121212', '#121212', '#f2f2ee', '#ff6b55']]
+  editorial: ['Editorial Ink', 'Black and white, ruled', ['#ffffff', '#ffffff', '#ffffff', '#111111', '#c8321e'], ['#121212', '#121212', '#121212', '#f2f2ee', '#ff6b55']],
+  broadsheet: ['The Daily', 'Broadsheet on grey recycled paper', ['#e4e4e0', '#dadad5', '#ececE8', '#151515', '#b3261e'], ['#1c1c1b', '#161615', '#232322', '#ecebe6', '#ff7a6b']],
+  tabloid: ['The Times', 'Loud headlines, numbered stories', ['#fbfaf6', '#151515', '#ffffff', '#151515', '#b3261e'], ['#121212', '#000000', '#1b1b1b', '#f5f4ef', '#ff6b5e']]
 };
-const STYLE_FONTS = { paper: 'family=Fraunces:wght@600;700&family=Inter:wght@400;500;600;700', graphite: 'family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500', bold: 'family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700', editorial: 'family=Source+Serif+4:wght@600;700&family=Inter:wght@400;500;600;700' };
+const STYLE_FONTS = { paper: 'family=Fraunces:wght@600;700&family=Inter:wght@400;500;600;700', graphite: 'family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500', bold: 'family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700', editorial: 'family=Source+Serif+4:wght@600;700&family=Inter:wght@400;500;600;700', broadsheet: 'family=Playfair+Display:wght@700;900&family=Source+Serif+4:wght@400;600&family=Inter:wght@400;500;600;700', tabloid: 'family=Oswald:wght@600;700&family=Inter:wght@400;500;600;700' };
 const curStyle = () => (STYLES[db.prefs.style] ? db.prefs.style : 'classic');
 const isDark = () => { const th = THEMES[settings.theme] ? settings.theme : 'auto'; return th === 'dark' || (th === 'auto' && !!window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); };
 function applyTheme() {
