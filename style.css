@@ -332,3 +332,18 @@ h2.vt,#side h1,.dlg h2,.fld textarea.titlein,.tile b,.next .big{font-family:var(
 :root[data-style=tabloid] .nav:not(.on){color:var(--sideink)}
 :root[data-style=tabloid] .btn{text-transform:uppercase;letter-spacing:.06em;font-size:12.5px}
 :root[data-style=broadsheet] .sub .btn,:root[data-style=broadsheet] .sub button{font-family:var(--font);font-style:normal;font-size:13px}
+
+.nscard h3 .hint{margin-left:6px;margin-right:auto;font-weight:400;letter-spacing:0}
+.ns{display:flex;align-items:center;gap:8px;min-height:32px;border-bottom:1px solid var(--line);font-size:13.5px}
+.ns:last-of-type{border:0}
+.nsd{width:7px;height:7px;border-radius:50%;flex:none}
+.nst{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:inherit;text-decoration:none}
+.nsstar{color:var(--brand);font-size:12px;flex:none}
+.nsa{font-size:11px;color:var(--mute);width:30px;text-align:right;flex:none;font-family:var(--mono,inherit)}
+.nsq{display:flex;gap:4px;flex:none}
+.nsq .btn{padding:2px 7px;font-size:11.5px;line-height:1.3}
+.nspick{position:relative;cursor:pointer;margin:0}
+.nspick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+@media(max-width:520px){.nsq .btn[data-when="1"]{display:none}}
+.nscard{min-width:0;overflow:hidden}
+.ns{min-width:0}

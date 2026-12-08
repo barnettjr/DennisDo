@@ -12,7 +12,7 @@ A private To Do replacement. Installs as an app on iPhone, Android, Mac and Wind
 | Add tasks from M365 email/calendar | **✉ button**: paste an Outlook email or invite (or drop an `.ics`). It extracts subject, time, attendees, Teams link, agenda, and proposes action items as tasks. Android/desktop also get **Share → DennisDo** |
 | Prep for meetings/tasks | **Prep brief** on every task: when/where/join link, attendees, agenda, a prep checklist (editable template), related open tasks, and notes from earlier occurrences of the same meeting |
 | Mass task creation | **＋≡ button**, or just paste several lines into the quick-add box |
-| Dashboard | Home screen: overdue/today/week/done tiles, next meeting with countdown, focus list, needs-prep list, coming up, list progress, 14-day completion chart |
+| Dashboard | Home screen: overdue/today/week/done tiles, next meeting with countdown, focus list, needs-scheduling list (open tasks with no due date, with Today / Tomorrow / date-picker buttons; "See all" opens the full list), coming up, list progress, 14-day completion chart |
 
 ## Quick-add language
 

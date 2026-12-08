@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.08-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.08-b'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -226,6 +226,9 @@ function renderView() {
     const w = addDaysStr(td, 7), items = open.filter(t => t.due).sort(byDue);
     h = `<h2 class="vt">Planned</h2>` + group('Overdue', items.filter(t => t.due < td), 'bad') + group('Today', items.filter(t => t.due === td)) + group('Tomorrow', items.filter(t => t.due === addDaysStr(td, 1))) +
       group('Next 7 days', items.filter(t => t.due > addDaysStr(td, 1) && t.due <= w)) + group('Later', items.filter(t => t.due > w)) + (items.length ? '' : '<div class="empty">No dated tasks.</div>');
+  } else if (r === 'unscheduled') {
+    const items = undated();
+    h = `<h2 class="vt">Needs scheduling</h2><p class="sub">Open tasks with no due date, oldest first.</p>` + (items.length ? `<div class="card tg">${items.map(t => taskRow(t)).join('')}</div>` : '<div class="empty">Everything has a date.</div>');
   } else if (r === 'all') {
     h = `<h2 class="vt">All tasks</h2>` + lists().map(l => group(`<span style="color:${l.color}">●</span> ${esc(l.name)}`, open.filter(t => t.list === l.id).sort(byDue))).join('') + (open.length ? '' : '<div class="empty">No open tasks 🎉</div>');
   } else if (r === 'list') {
@@ -415,6 +418,18 @@ function syncCard() {
     ${row('Google Tasks', !!settings.gtasks, settings.gtLast, settings.gtErr)}
     ${settings.calIn ? row('Other calendars (in)', true, settings.cinLast, settings.cinErr) : ''}</div>`;
 }
+/* Needs scheduling: open tasks with no due date (calendar imports, meetings and no-report lists are left out) */
+function undated() {
+  return live().filter(t => !t.done && !t.due && !t.ce && !t.meeting && !(listById(t.list) || {}).noReport).sort((a, b) => (a.created || 0) - (b.created || 0));
+}
+function ageTxt(t) { if (!(t.created > 1e12)) return ''; const d = Math.floor((Date.now() - t.created) / DAY); return d < 1 ? 'new' : d < 100 ? d + 'd' : Math.floor(d / 7) + 'w'; }
+function schedCard(items) {
+  const rows = items.slice(0, 5).map(t => { const l = listById(t.list) || {};
+    return `<div class="ns"><span class="nsd" style="background:${l.color || 'var(--mute)'}" title="${esc(l.name || '')}"></span><a href="#" class="nst" data-open="${t.id}">${esc(t.title)}</a>${t.star ? '<span class="nsstar">★</span>' : ''}<span class="nsa" title="${ageTxt(t) ? 'Added ' + (ageTxt(t) === 'new' ? 'today' : ageTxt(t) + ' ago') : ''}">${ageTxt(t)}</span>` +
+      `<span class="nsq"><button class="btn sm" data-ns="${t.id}" data-when="0">Today</button><button class="btn sm" data-ns="${t.id}" data-when="1">Tmrw</button><label class="btn sm nspick" title="Pick a date">📅<input type="date" data-nspick="${t.id}" aria-label="Pick date"></label></span></div>`; }).join('');
+  return `<div class="card nscard"><h3>Needs scheduling <span class="hint">${items.length}</span><button class="btn sm" data-go="unscheduled">See all</button></h3>${rows}${items.length > 5 ? `<div class="hint" style="padding-top:6px">Showing 5 of ${items.length}, oldest first</div>` : ''}</div>`;
+}
+function setDue(id, d) { const x = byId(id); if (!x || x.ce) return; x.due = d; touch(x); commit(); toast('Scheduled ' + fmtDay(d)); }
 function viewDash() {
   const td = todayStr(), now = new Date(), open = live().filter(t => !t.done && !t.ce);
   const overdue = open.filter(t => t.due && t.due < td).sort(byDue), dueToday = open.filter(t => t.due === td);
@@ -423,7 +438,7 @@ function viewDash() {
   const hr = now.getHours(), greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
   const meetings = live().filter(t => !t.done && t.meeting && dueDT(t) && new Date(t.meeting.end || t.meeting.start) >= now).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
   const nm = meetings[0];
-  const prepNeeded = meetings.filter(m => !(listById(m.list) || {}).noReport && new Date(m.meeting.start) - now < 3 * DAY && (m.steps.length === 0 || m.steps.some(s => !s.done)));
+  const unsched = undated();
   let nextCard = '';
   if (nm) {
     const st = new Date(nm.meeting.start), done = nm.steps.filter(s => s.done).length;
@@ -450,7 +465,7 @@ function viewDash() {
     ${nextCard}
     <div class="card"><h3>Focus <button class="btn sm" data-go="today">See all</button></h3>${focus.length ? `<div class="tg">${focus.map(t => taskRow(t, { noDay: true })).join('')}</div>` : '<div class="empty">All clear — nothing due today.</div>'}</div>
     <div class="card"><h3>★ Important <button class="btn sm" data-go="important">See all</button></h3>${starred.length ? `<div class="tg">${starred.slice(0, 6).map(t => taskRow(t)).join('')}</div>${starred.length > 6 ? `<div class="hint" style="padding-top:8px">+${starred.length - 6} more</div>` : ''}` : '<div class="empty">Tap ☆ on any task to pin it here.</div>'}</div>
-    ${prepNeeded.length ? `<div class="card"><h3>Needs prep</h3>${prepNeeded.map(m => `<div class="day"><b>${fmtDay(m.due)}</b><div><a href="#" data-open="${m.id}" style="color:var(--brand);text-decoration:none">${esc(m.title)}</a> <span class="hint">${m.steps.length ? m.steps.filter(s => s.done).length + '/' + m.steps.length + ' prep steps' : 'no checklist'}</span></div></div>`).join('')}</div>` : ''}
+    ${unsched.length ? schedCard(unsched) : ''}
   </div><div class="grid">
     <div class="card"><h3>Coming up</h3>${upcoming || '<div class="empty">Nothing in the next 7 days.</div>'}</div>
     <div class="card"><h3>Lists <button class="btn sm" data-act="newlist">＋ New list</button></h3><div class="grid">${lists().map(l => { const all = live().filter(t => t.list === l.id), o = all.filter(t => !t.done).length, pc = all.length ? Math.round((all.length - o) / all.length * 100) : 0;
@@ -1299,6 +1314,7 @@ document.addEventListener('click', e => {
   if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); navTo(go.dataset.go); return; }
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
+  const ns = t.closest('[data-ns]'); if (ns) { e.stopPropagation(); setDue(ns.dataset.ns, addDaysStr(todayStr(), +ns.dataset.when)); return; }
   const act = t.closest('[data-act]'); if (act) doAct(act.dataset.act, act.dataset.id);
 });
 function doAct(a, id) {
@@ -1339,7 +1355,7 @@ function doAct(a, id) {
 }
 document.addEventListener('input', e => { if (e.target.id === 'sq') { q = e.target.value; $('#sres').innerHTML = resultsHTML(); } if (e.target.id === 'f-notes') autosize(e.target); if (e.target.id === 'f-title') autosize(e.target, 0); if (e.target.id === 'p-name') { const v = $('#p-preview'); if (v) v.textContent = e.target.value.trim() || 'Dennis'; } });
 window.addEventListener('resize', () => { autosize($('#f-notes')); autosize($('#f-title'), 0); });
-document.addEventListener('change', e => { if (e.target.id === 'repfmt') { settings.reportFmt = e.target.value; saveSettings(); return; } handleChange(e); });
+document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.nspick) { if (e.target.value) setDue(e.target.dataset.nspick, e.target.value); return; } if (e.target.id === 'repfmt') { settings.reportFmt = e.target.value; saveSettings(); return; } handleChange(e); });
 function handleChange(e) { if ($('#drawer').contains(e.target)) drawerChange(e); else if ($('#view').contains(e.target)) settingsChange(e); }
 document.addEventListener('keydown', e => {
   if (e.target.id === 'f-newstep' && e.key === 'Enter' && e.target.value.trim()) { const t = byId(openId); if (t.ce) return; t.steps.push({ t: e.target.value.trim(), done: false }); touch(t); commit(); setTimeout(() => $('#f-newstep')?.focus(), 0); }
