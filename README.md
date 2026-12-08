@@ -12,7 +12,7 @@ A private To Do replacement. Installs as an app on iPhone, Android, Mac and Wind
 | Add tasks from M365 email/calendar | **✉ button**: paste an Outlook email or invite (or drop an `.ics`). It extracts subject, time, attendees, Teams link, agenda, and proposes action items as tasks. Android/desktop also get **Share → DennisDo** |
 | Prep for meetings/tasks | **Prep brief** on every task: when/where/join link, attendees, agenda, a prep checklist (editable template), related open tasks, and notes from earlier occurrences of the same meeting |
 | Mass task creation | **＋≡ button**, or just paste several lines into the quick-add box |
-| Dashboard | Home screen: overdue/today/week/done tiles, next meeting with countdown, focus list, needs-scheduling list (open tasks with no due date, with Today / Tomorrow / date-picker buttons; "See all" opens the full list), coming up, list progress, 14-day completion chart |
+| Dashboard | Home screen: overdue/today/week/done tiles, next meeting with countdown, focus list, work/personal colour stripe on every task (colours in Settings, set by each list's Weekly-report box), needs-scheduling list (open tasks with no due date, with Today / Tomorrow / date-picker buttons; "See all" opens the full list), coming up, list progress, 14-day completion chart |
 
 ## Quick-add language
 
@@ -75,3 +75,5 @@ Setup: add scope `https://www.googleapis.com/auth/calendar.calendarlist.readonly
 
 ## Appearance
 Settings → Appearance: pick a style (Classic, Calm Paper, Graphite Focus, Bold Color, Editorial Ink, The Daily, The Times). The style syncs to all your devices through Google Drive. Light / dark / auto is per device (Auto follows the device); every style has both.
+
+**Work and personal stripe.** Every task row, the meetings list and the task editor show a thin colour stripe on the left. A task is *Work* when its list is included in the Weekly report and *Personal* when that box is unticked on the list. The stripe is read-only; change the list's box to change it. Settings → Appearance → Work and personal colours sets the two colours (Reset restores orange and blue). The colours sync through Google Drive with the rest of your settings.

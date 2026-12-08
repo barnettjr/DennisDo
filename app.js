@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.08-b'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.08-c'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -48,9 +48,14 @@ const DAY = 864e5;
 const LS_DB = 'dennisdo.db.v1', LS_SET = 'dennisdo.settings.v1', LS_FIRED = 'dennisdo.fired.v1', LS_CAL = 'dennisdo.calmap.v1', LS_GT = 'dennisdo.gtasks.v1';
 const DEF_PREFS = {
   steps: ['Review the agenda and what I want out of it', 'Check related open tasks', 'Write down questions / decisions needed', 'Confirm join link or room'],
-  name: 'Dennis', remind: 0, meetingRemind: 30, defaultTime: '09:00', style: 'classic', updated: 0
+  name: 'Dennis', remind: 0, meetingRemind: 30, defaultTime: '09:00', style: 'classic', workColor: '#D85A30', persColor: '#378ADD', updated: 0
 };
 const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2', '#db2777', '#65a30d'];
+/* Work / personal stripe: a list that is included in the Weekly report is Work, a list that is unticked there is Personal */
+const kindOf = t => ((listById(t.list) || {}).noReport ? 'p' : 'w');
+const kindName = k => (k === 'p' ? 'Personal' : 'Work');
+const HEX = /^#[0-9a-f]{6}$/i;
+const kindColor = k => { const c = k === 'p' ? db.prefs.persColor : db.prefs.workColor; return HEX.test(c || '') ? c : (k === 'p' ? '#378ADD' : '#D85A30'); };
 const jget = (k, d) => { try { return JSON.parse(LSX.getItem(k)) ?? d; } catch { return d; } };
 let db = jget(LS_DB, null) || { lists: [{ id: 'tasks', name: 'Tasks', color: COLORS[0], updated: 1 }], tasks: [], prefs: { ...DEF_PREFS } };
 db.prefs = { ...DEF_PREFS, ...(db.prefs || {}) };
@@ -201,7 +206,7 @@ function taskRow(t, opts = {}) {
   const td = todayStr(), l = listById(t.list), od = t.due && t.due < td && !t.done;
   const steps = t.steps.length ? `<span>☑ ${t.steps.filter(s => s.done).length}/${t.steps.length}</span>` : '';
   const due = t.due ? `<span class="${od ? 'od' : t.due === td ? 'td' : ''}">${t.meeting ? '📅 ' : ''}${fmtDay(t.due)}${t.time ? ' · ' + fmtTime(t.time) : ''}</span>` : '';
-  return `<div class="t ${t.done ? 'done' : ''} p${t.priority}" data-open="${t.id}">
+  return `<div class="t k${kindOf(t)} ${t.done ? 'done' : ''} p${t.priority}" data-open="${t.id}">
     <button class="ck" data-done="${t.id}" aria-label="Complete">✓</button>
     <div class="tb"><div class="ti">${opts.hl ? hl(t.title, opts.hl) : esc(t.title)}</div>${opts.snip ? `<div class="snip">${opts.snip}</div>` : ''}
       <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : ''}${steps}${t.myDay && !opts.noDay ? '<span>☀ My Day</span>' : ''}${opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : ''}${t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? '<span>🔔</span>' : ''}</div></div>
@@ -256,7 +261,7 @@ function viewMeetings() {
   const row = t => {
     const st = new Date(t.meeting.start), en = t.meeting.end ? new Date(t.meeting.end) : null, past = (en || st) < now, dn = t.steps.filter(x => x.done).length;
     const time = t.meeting.allDay ? 'All day' : fmtTime(`${p2(st.getHours())}:${p2(st.getMinutes())}`) + (en ? ' – ' + fmtTime(`${p2(en.getHours())}:${p2(en.getMinutes())}`) : '');
-    return `<div class="mrow ${past ? 'past' : ''}"><button class="mmain" data-open="${t.id}"><span class="mtime">${esc(time)} <span class="mcd" data-cds="${esc(t.meeting.start)}" data-cde="${esc(t.meeting.end || '')}">${esc(meetCD(t.meeting.start, t.meeting.end))}</span></span><span class="mtt">${esc(t.title)}</span>
+    return `<div class="mrow k${kindOf(t)} ${past ? 'past' : ''}"><button class="mmain" data-open="${t.id}"><span class="mtime">${esc(time)} <span class="mcd" data-cds="${esc(t.meeting.start)}" data-cde="${esc(t.meeting.end || '')}">${esc(meetCD(t.meeting.start, t.meeting.end))}</span></span><span class="mtt">${esc(t.title)}</span>
       <span class="hint">${t.meeting.where ? '📍 ' + esc(t.meeting.where) + ' · ' : ''}${t.meeting.attendees && t.meeting.attendees.length ? '👥 ' + t.meeting.attendees.length + ' · ' : ''}${t.steps.length ? (dn === t.steps.length ? '✓ prepped' : 'prep ' + dn + '/' + t.steps.length) : 'no prep yet'}</span></button>
       ${t.meeting.link && !past ? `<a class="btn sm pri" href="${esc(t.meeting.link)}" target="_blank" rel="noopener">Join</a>` : ''}</div>`;
   };
@@ -425,7 +430,7 @@ function undated() {
 function ageTxt(t) { if (!(t.created > 1e12)) return ''; const d = Math.floor((Date.now() - t.created) / DAY); return d < 1 ? 'new' : d < 100 ? d + 'd' : Math.floor(d / 7) + 'w'; }
 function schedCard(items) {
   const rows = items.slice(0, 5).map(t => { const l = listById(t.list) || {};
-    return `<div class="ns"><span class="nsd" style="background:${l.color || 'var(--mute)'}" title="${esc(l.name || '')}"></span><a href="#" class="nst" data-open="${t.id}">${esc(t.title)}</a>${t.star ? '<span class="nsstar">★</span>' : ''}<span class="nsa" title="${ageTxt(t) ? 'Added ' + (ageTxt(t) === 'new' ? 'today' : ageTxt(t) + ' ago') : ''}">${ageTxt(t)}</span>` +
+    return `<div class="ns k${kindOf(t)}"><span class="nsd" style="background:${l.color || 'var(--mute)'}" title="${esc(l.name || '')}"></span><a href="#" class="nst" data-open="${t.id}">${esc(t.title)}</a>${t.star ? '<span class="nsstar">★</span>' : ''}<span class="nsa" title="${ageTxt(t) ? 'Added ' + (ageTxt(t) === 'new' ? 'today' : ageTxt(t) + ' ago') : ''}">${ageTxt(t)}</span>` +
       `<span class="nsq"><button class="btn sm" data-ns="${t.id}" data-when="0">Today</button><button class="btn sm" data-ns="${t.id}" data-when="1">Tmrw</button><label class="btn sm nspick" title="Pick a date">📅<input type="date" data-nspick="${t.id}" aria-label="Pick date"></label></span></div>`; }).join('');
   return `<div class="card nscard"><h3>Needs scheduling <span class="hint">${items.length}</span><button class="btn sm" data-go="unscheduled">See all</button></h3>${rows}${items.length > 5 ? `<div class="hint" style="padding-top:6px">Showing 5 of ${items.length}, oldest first</div>` : ''}</div>`;
 }
@@ -513,6 +518,7 @@ function renderDrawer() {
   if (!t || t.deleted) { closeDrawer(); return; }
   const ae = document.activeElement, inD = ae && el.contains(ae), keep = inD ? (ae.id ? '#' + ae.id : ae.dataset.steptext != null ? `[data-steptext="${ae.dataset.steptext}"]` : '') : '';
   const live = keep && ae && 'value' in ae ? { v: ae.value, s: ae.selectionStart, e: ae.selectionEnd } : null; // text typed but not saved yet
+  el.dataset.kind = kindOf(t);
   el.innerHTML = `<div class="dh"><button class="btn sm" data-act="closedrawer">← Close</button><div class="row"><button class="btn sm" data-done="${t.id}">${t.done ? 'Reopen' : 'Mark done'}</button><button class="btn sm danger" data-act="deltask" data-id="${t.id}">Delete</button></div></div>
   <div class="fld"><textarea class="titlein" id="f-title" rows="1" aria-label="Task title">${esc(t.title)}</textarea></div>
   ${t.ce ? `<p class="hint" style="margin-top:-6px">📅 From Google Calendar${isRO(t) ? ' (read-only)' : ''} — details can’t be edited here; change them in Google Calendar. You can add tags, mark it done, star it or delete it. <a href="${esc(calLink(t))}" target="_blank" rel="noopener">Open in Google Calendar ↗</a></p>` : ''}
@@ -525,7 +531,7 @@ function renderDrawer() {
   <div class="two"><div class="fld"><label>Reminder</label><select id="f-remind">${[['', 'None'], [0, 'At due time'], [5, '5 min before'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before']].map(([v, n]) => `<option value="${v}" ${(t.remind == null ? '' : String(t.remind)) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fld"><label>Repeat</label><select id="f-repeat">${[['', 'Never'], ['daily', 'Daily'], ['weekdays', 'Weekdays'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']].map(([v, n]) => `<option value="${v}" ${t.repeat === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
   <div class="two"><div class="fld"><label>Priority</label><select id="f-pri">${['None', 'Low', 'Medium', 'High'].map((n, i) => `<option value="${i}" ${t.priority === i ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-    <div class="fld"><label>List</label><select id="f-list">${lists().map(l => `<option value="${l.id}" ${t.list === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div></div>
+    <div class="fld"><label>List</label><select id="f-list">${lists().map(l => `<option value="${l.id}" ${t.list === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select><div class="hint dkind"><i></i>${kindName(kindOf(t))} · set by the list, change it in the list’s own settings</div></div></div>
   <div class="fld"><label>Tags (comma separated)</label><input id="f-tags" value="${esc(t.tags.join(', '))}"></div>
   <div class="fld"><label>Notes</label><div id="f-notesv" class="notesv" hidden></div><textarea id="f-notes">${esc(t.notes)}</textarea></div>
   <details class="linkbox" id="f-links" hidden><summary></summary><div class="linklist"></div></details>
@@ -567,7 +573,7 @@ function drawerChange(e) {
   else if (e.target.dataset.steptext != null) t.steps[+e.target.dataset.steptext].t = e.target.value;
   else return;
   touch(t); persist(); renderNav(); renderView(); scheduleSync();
-  if (e.target.dataset.step != null) renderDrawer();
+  if (e.target.dataset.step != null || id === 'f-list') renderDrawer(); // the list decides the Work / Personal stripe
 }
 
 /* ================= dialogs ================= */
@@ -782,6 +788,9 @@ function appearanceCard() {
   return `<div class="card sect"><h3>Appearance</h3>
     <div class="grp" style="margin-top:0">Style <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· syncs to all your devices</span></div>
     <div class="stylegrid">${Object.keys(STYLES).map(id => `<button class="stylebtn ${id === cur ? 'on' : ''}" data-act="setstyle" data-id="${id}" aria-pressed="${id === cur}">${sw(id)}<b>${STYLES[id][0]}${id === cur ? ' ✓' : ''}</b><span class="d">${STYLES[id][1]}</span></button>`).join('')}</div>
+    <div class="grp">Work and personal colours <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· syncs to all your devices</span></div>
+    <div class="kset"><label><input type="color" id="k-work" value="${kindColor('w')}"><span>Work</span></label><label><input type="color" id="k-pers" value="${kindColor('p')}"><span>Personal</span></label><button class="btn sm" data-act="kreset">Reset</button></div>
+    <p class="hint">The stripe on the left of every task. A task is Work when its list is included in the Weekly report and Personal when that box is unticked (set per list).</p>
     <div class="grp">Light or dark <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· this device only</span></div>
     <div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="${th === k ? 'on' : ''}" data-act="setmode" data-id="${k}">${n}</button>`).join('')}</div>
     <p class="hint">Every style has a light and a dark version. Auto follows the device. The ${'◐'} button at the top also switches light and dark.</p></div>`;
@@ -826,6 +835,7 @@ function viewSettings() {
 }
 function settingsChange(e) {
   const id = e.target.id;
+  if (id === 'k-work' || id === 'k-pers') { if (!HEX.test(e.target.value)) return; db.prefs[id === 'k-work' ? 'workColor' : 'persColor'] = e.target.value; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); toast((id === 'k-work' ? 'Work' : 'Personal') + ' colour saved'); return; }
   if (id === 'l-rep') { const l = db.lists.find(x => x.id === e.target.dataset.id); if (l) { l.noReport = !e.target.checked; l.updated = Date.now(); commit(); toast(l.noReport ? 'Hidden from the Weekly report' : 'Included in the Weekly report'); } return; }
   if (id.startsWith('cs-')) {
     const c = (settings.calList || [])[+id.slice(3)]; if (!c) return;
@@ -1335,6 +1345,7 @@ function doAct(a, id) {
   } else if (a === 'clearDone') { if (!confirm('Delete all completed tasks?')) return; live().filter(t => t.done).forEach(t => { t.deleted = true; touch(t); }); commit(); }
   else if (a === 'gconnect') { settings.clientId = ($('#s-client')?.value || settings.clientId).trim(); saveSettings(); syncNow(true); }
   else if (a === 'mprev') { meetOff--; renderView(); } else if (a === 'mnext') { meetOff++; renderView(); } else if (a === 'mthis') { meetOff = 0; renderView(); }
+  else if (a === 'kreset') { db.prefs.workColor = DEF_PREFS.workColor; db.prefs.persColor = DEF_PREFS.persColor; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); renderView(); toast('Colours reset'); }
   else if (a === 'setstyle') { if (!STYLES[id]) return; db.prefs.style = id; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); renderView(); renderNav(); toast('Style: ' + STYLES[id][0]); }
   else if (a === 'setmode') { settings.theme = THEMES[id] ? id : 'auto'; saveSettings(); applyTheme(); renderView(); }
   else if (a === 'syncnow') syncNow(true);
@@ -1411,6 +1422,7 @@ function applyTheme() {
   const th = THEMES[settings.theme] ? settings.theme : 'auto', r = document.documentElement, st = curStyle(), dark = isDark();
   if (th === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', th);
   r.setAttribute('data-mode', dark ? 'dark' : 'light');
+  r.style.setProperty('--kw', kindColor('w')); r.style.setProperty('--kp', kindColor('p'));
   if (st === 'classic') r.removeAttribute('data-style'); else r.setAttribute('data-style', st);
   if (STYLE_FONTS[st]) { // fonts come from Google Fonts only when a style that uses them is chosen; offline it falls back to system fonts
     let l = document.getElementById('stylefonts'); if (!l) { l = document.createElement('link'); l.id = 'stylefonts'; l.rel = 'stylesheet'; document.head.appendChild(l); }

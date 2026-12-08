@@ -347,3 +347,15 @@ h2.vt,#side h1,.dlg h2,.fld textarea.titlein,.tile b,.next .big{font-family:var(
 @media(max-width:520px){.nsq .btn[data-when="1"]{display:none}}
 .nscard{min-width:0;overflow:hidden}
 .ns{min-width:0}
+
+/* work / personal stripe (colours come from Settings -> Appearance, set per device via Drive prefs) */
+.kw{--kc:var(--kw,#D85A30)}.kp{--kc:var(--kp,#378ADD)}
+.t.kw,.t.kp,.ns.kw,.ns.kp,.mrow.kw,.mrow.kp,#drawer[data-kind]{background-image:linear-gradient(var(--kc),var(--kc))!important;background-size:4px 100%!important;background-repeat:no-repeat!important;background-position:left top!important}
+#drawer[data-kind=w]{--kc:var(--kw,#D85A30)}#drawer[data-kind=p]{--kc:var(--kp,#378ADD)}
+#drawer[data-kind]{background-size:5px 100%!important;background-attachment:scroll!important}
+.t.kw,.t.kp{padding-left:14px}.ns.kw,.ns.kp{padding-left:10px}.mrow.kw,.mrow.kp{padding-left:10px}
+.dkind{display:flex;align-items:center;gap:6px;margin-top:6px}.dkind i{width:10px;height:4px;background:var(--kc);display:inline-block}
+.kset{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.kset label{display:flex;align-items:center;gap:8px;font-size:14px}
+.kset input[type=color]{width:42px;height:30px;padding:0;border:1px solid var(--line);border-radius:var(--rs,6px);background:none;cursor:pointer}
+.two>.fld{align-self:start}
