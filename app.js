@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.08-c'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.08-d'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -239,7 +239,7 @@ function renderView() {
   } else if (r === 'list') {
     const l = listById(arg), items = live().filter(t => t.list === l.id);
     h = `<h2 class="vt" style="color:${l.color}">${esc(l.name)}</h2><p class="sub">${l.cal ? `<span class="hint">📅 Google Calendar list${l.ro ? ' · read-only' : ''} — it can’t be renamed or deleted here. To stop showing it, untick it in Settings → Google Calendar.</span>` : `<button class="btn sm" data-act="renlist" data-id="${l.id}">Rename</button> <button class="btn sm danger" data-act="dellist" data-id="${l.id}">Delete list</button>`}</p><label class="hint" style="display:flex;gap:8px;align-items:center;margin:-4px 0 10px"><input type="checkbox" id="l-rep" data-id="${l.id}" ${l.noReport ? '' : 'checked'}> Include this list in the Weekly report (untick for personal lists)</label>` +
-      group('Open', items.filter(t => !t.done).sort(byDue)) + group('Completed', items.filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 30)) + (items.length ? '' : '<div class="empty">Empty list. Add a task above — it lands here when you add <code>#' + esc(l.name) + '</code>.</div>');
+      group('Open', items.filter(t => !t.done).sort(byDue)) + doneGroup(items.filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 30)) + (items.length ? '' : '<div class="empty">Empty list. Add a task above — it lands here when you add <code>#' + esc(l.name) + '</code>.</div>');
   } else if (r === 'done') {
     const items = live().filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 300), days = [];
     items.forEach(t => { const k = t.doneAt ? doneDay(t) : ''; let g = days.find(x => x[0] === k); if (!g) days.push(g = [k, []]); g[1].push(t); });
@@ -401,14 +401,26 @@ function goSearch() { searchFocusPending = true; closeDrawer(); navTo('search');
 function afterRender() { if (searchFocusPending && route()[0] === 'search') { searchFocusPending = false; const el = $('#sq'); if (el) { el.focus(); el.select(); } } }
 
 /* ---------- lists overview (the only way to reach lists on a phone) ---------- */
+/* lists grouped into Work (included in the Weekly report) and Personal, each section carries its stripe colour */
+function listCard(l) {
+  const all = live().filter(t => t.list === l.id), o = all.filter(t => !t.done).length, pc = all.length ? Math.round((all.length - o) / all.length * 100) : 0;
+  return `<button class="lcard" data-go="list/${l.id}"><div class="row" style="justify-content:space-between"><span><span style="color:${l.color}">●</span> ${esc(l.name)}</span><span class="hint">${o} open</span></div><div class="bar"><i style="width:${pc}%;background:${l.color}"></i></div></button>`;
+}
+function listSections() {
+  return [['w', lists().filter(l => !l.noReport)], ['p', lists().filter(l => l.noReport)]].filter(([, a]) => a.length)
+    .map(([k, a]) => `<div class="ksec k${k}"><div class="grp ksh">${kindName(k)} · ${a.length}</div><div class="grid">${a.map(listCard).join('')}</div></div>`).join('');
+}
+let doneOpen = false; // Completed section inside a list: collapsed until opened, remembered while the app is open
+function doneGroup(items) {
+  return items.length ? `<details class="dgrp" id="dgrp" ${doneOpen ? 'open' : ''}><summary class="grp">Completed · ${items.length}</summary><div class="card tg">${items.map(t => taskRow(t)).join('')}</div></details>` : '';
+}
+document.addEventListener('toggle', e => { if (e.target.id === 'dgrp') doneOpen = e.target.open; }, true);
 function viewLists() {
   const c = counts();
   const quick = [['all', 'All tasks', '☰', c.all], ['important', 'Important', '★', c.important], ['done', 'Completed', '✓', ''], ['report', 'Weekly report', '▥', '']];
   return `<h2 class="vt">Lists</h2><p class="sub"><button class="btn pri sm" data-act="newlist">＋ New list</button></p>
   <div class="grid">${quick.map(([k, n, i, cnt]) => `<button class="lcard" data-go="${k}"><div class="row" style="justify-content:space-between"><span>${i} ${n}</span><span class="hint">${cnt}</span></div></button>`).join('')}</div>
-  <div class="grp">My lists · ${lists().length}</div>
-  <div class="grid">${lists().map(l => { const all = live().filter(t => t.list === l.id), o = all.filter(t => !t.done).length, pc = all.length ? Math.round((all.length - o) / all.length * 100) : 0;
-    return `<button class="lcard" data-go="list/${l.id}"><div class="row" style="justify-content:space-between"><span><span style="color:${l.color}">●</span> ${esc(l.name)}</span><span class="hint">${l.noReport ? '🚫report · ' : ''}${o} open</span></div><div class="bar"><i style="width:${pc}%;background:${l.color}"></i></div></button>`; }).join('')}</div>
+  ${listSections()}
   <p class="hint" style="margin-top:12px">Open a list to rename or delete it.</p>`;
 }
 
@@ -455,7 +467,7 @@ function viewDash() {
   const starred = open.filter(t => t.star).sort(byDue);
   const focus = [...overdue, ...open.filter(t => t.due === td || (t.myDay && t.due !== td && !(t.due && t.due < td))).sort(byDue)].slice(0, 8);
   const days = {}; wk.forEach(t => (days[t.due] = days[t.due] || []).push(t));
-  const upcoming = Object.keys(days).sort().map(d => `<div class="day"><b>${fmtDay(d)}</b><div>${days[d].map(t => `<div><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${t.meeting ? '📅 ' : ''}${esc(t.title)}</a> <span class="hint">${fmtTime(t.time)}</span></div>`).join('')}</div></div>`).join('');
+  const upcoming = Object.keys(days).sort().map(d => `<div class="day"><b>${fmtDay(d)}</b><div>${days[d].map(t => `<div><i class="kd k${kindOf(t)}"></i><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${t.meeting ? '📅 ' : ''}${esc(t.title)}</a> <span class="hint">${fmtTime(t.time)}</span></div>`).join('')}</div></div>`).join('');
   const hist = []; for (let i = 13; i >= 0; i--) { const a = new Date(); a.setHours(0, 0, 0, 0); a.setDate(a.getDate() - i); const s = +a, e = s + DAY; hist.push([a, live().filter(t => t.done && t.doneAt >= s && t.doneAt < e).length]); }
   const mx = Math.max(1, ...hist.map(x => x[1]));
   return `<h2 class="vt">${greet}, ${esc(userName())}</h2><p class="sub">${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${overdue.length ? ` · <b style="color:var(--bad)">${overdue.length} overdue</b>` : ''}</p>
@@ -473,8 +485,7 @@ function viewDash() {
     ${unsched.length ? schedCard(unsched) : ''}
   </div><div class="grid">
     <div class="card"><h3>Coming up</h3>${upcoming || '<div class="empty">Nothing in the next 7 days.</div>'}</div>
-    <div class="card"><h3>Lists <button class="btn sm" data-act="newlist">＋ New list</button></h3><div class="grid">${lists().map(l => { const all = live().filter(t => t.list === l.id), o = all.filter(t => !t.done).length, pc = all.length ? Math.round((all.length - o) / all.length * 100) : 0;
-      return `<button class="lcard" data-go="list/${l.id}"><div class="row" style="justify-content:space-between"><span><span style="color:${l.color}">●</span> ${esc(l.name)}</span><span class="hint">${l.noReport ? '🚫report · ' : ''}${o} open</span></div><div class="bar"><i style="width:${pc}%;background:${l.color}"></i></div></button>`; }).join('')}</div></div>
+    <div class="card"><h3>Lists <button class="btn sm" data-act="newlist">＋ New list</button></h3>${listSections()}</div>
     <div class="card"><h3>This week <button class="btn sm" data-go="report">Weekly report</button></h3>${(() => { const w = reportData(0), dl = w.tasks.length - w.prevCount; return `<div class="row" style="align-items:baseline;gap:10px"><b style="font-size:30px;letter-spacing:-1px;color:var(--ok)">${w.tasks.length}</b><span class="hint">tasks completed${w.prevCount || w.tasks.length ? ` · ${dl >= 0 ? '▲' : '▼'} ${Math.abs(dl)} vs last week` : ''}${w.meetings.length ? ` · ${w.meetings.length} meeting${w.meetings.length > 1 ? 's' : ''}` : ''}</span></div>`; })()}</div>
     <div class="card"><h3>Completed · last 14 days</h3><div class="spark">${hist.map(([d, n]) => `<i class="${n ? '' : 'z'}" style="height:${n ? Math.max(8, n / mx * 100) : 3}%" title="${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: ${n}"></i>`).join('')}</div><div class="sparklbl"><span>${hist[0][0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span><span>today</span></div></div>
   </div></div>`;

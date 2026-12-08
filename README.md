@@ -77,3 +77,5 @@ Setup: add scope `https://www.googleapis.com/auth/calendar.calendarlist.readonly
 Settings → Appearance: pick a style (Classic, Calm Paper, Graphite Focus, Bold Color, Editorial Ink, The Daily, The Times). The style syncs to all your devices through Google Drive. Light / dark / auto is per device (Auto follows the device); every style has both.
 
 **Work and personal stripe.** Every task row, the meetings list and the task editor show a thin colour stripe on the left. A task is *Work* when its list is included in the Weekly report and *Personal* when that box is unticked on the list. The stripe is read-only; change the list's box to change it. Settings → Appearance → Work and personal colours sets the two colours (Reset restores orange and blue). The colours sync through Google Drive with the rest of your settings.
+
+**Lists and completed.** The dashboard's Lists card and the Lists page group your lists into Work and Personal sections, each with its colour stripe. Inside a list, the Completed section is collapsed until you open it (it stays open or closed while the app is open). Coming up shows a Work or Personal colour dot beside every task.

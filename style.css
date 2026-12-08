@@ -359,3 +359,12 @@ h2.vt,#side h1,.dlg h2,.fld textarea.titlein,.tile b,.next .big{font-family:var(
 .kset label{display:flex;align-items:center;gap:8px;font-size:14px}
 .kset input[type=color]{width:42px;height:30px;padding:0;border:1px solid var(--line);border-radius:var(--rs,6px);background:none;cursor:pointer}
 .two>.fld{align-self:start}
+
+.kd{width:8px;height:8px;border-radius:50%;background:var(--kc);display:inline-block;margin-right:7px;vertical-align:1px}
+.ksec{border-left:4px solid var(--kc);padding-left:10px;margin:8px 0 14px}
+.ksec:last-child{margin-bottom:0}
+.ksh{margin:4px 0 8px!important}
+.dgrp>summary{cursor:pointer;list-style:none;user-select:none}
+.dgrp>summary::-webkit-details-marker{display:none}
+.dgrp>summary::before{content:"▸";display:inline-block;width:14px;transition:transform .15s}
+.dgrp[open]>summary::before{transform:rotate(90deg)}
