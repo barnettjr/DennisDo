@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.10-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.10-b'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -315,20 +315,20 @@ const ARC = {
   open() {
     return this._p || (this._p = new Promise(res => {
       try {
-        const rq = indexedDB.open('dennisdo-archive', 1);
-        rq.onupgradeneeded = () => { const d = rq.result; if (!d.objectStoreNames.contains('tasks')) d.createObjectStore('tasks', { keyPath: 'id' }); };
+        const rq = indexedDB.open('dennisdo-archive', 2);
+        rq.onupgradeneeded = () => { const d = rq.result; ['tasks', 'reports'].forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); }); };
         rq.onsuccess = () => { ARC.db = rq.result; res(ARC.db); };
         rq.onerror = rq.onblocked = () => { ARC.ok = false; res(null); };
       } catch (e) { ARC.ok = false; res(null); }
     }));
   },
-  async all() { const d = await this.open(); if (!d) return []; return new Promise(res => { const rq = d.transaction('tasks').objectStore('tasks').getAll(); rq.onsuccess = () => res(rq.result || []); rq.onerror = () => res([]); }); },
-  async put(recs) { const d = await this.open(); if (!d) throw new Error('The archive isn’t available in this browser'); return new Promise((res, rej) => { const tx = d.transaction('tasks', 'readwrite'), st = tx.objectStore('tasks'); recs.forEach(r => st.put(r)); tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error || new Error('Archive write failed')); }); },
+  async all(store = 'tasks') { const d = await this.open(); if (!d) return []; return new Promise(res => { const rq = d.transaction(store).objectStore(store).getAll(); rq.onsuccess = () => res(rq.result || []); rq.onerror = () => res([]); }); },
+  async put(recs, store = 'tasks') { const d = await this.open(); if (!d) throw new Error('The archive isn’t available in this browser'); return new Promise((res, rej) => { const tx = d.transaction(store, 'readwrite'), st = tx.objectStore(store); recs.forEach(r => st.put(r)); tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error || new Error('Archive write failed')); }); },
 };
-let arcCache = [], arcLoaded = false, arcBusy = false, arcQ = '', arcMax = 100; const arcIdx = new Map();
+let repCache = [], arcTab = 'tasks', arcCache = [], arcLoaded = false, arcBusy = false, arcQ = '', arcMax = 100; const arcIdx = new Map();
 const arcText = r => [r.title, r.notes, r.ln, (r.tags || []).join(' '), (r.steps || []).map(x => x.t).join(' '), r.meeting && r.meeting.where].filter(Boolean).join(' ').toLowerCase();
 function arcSet(recs) { const m = new Map(arcCache.map(r => [r.id, r])); recs.forEach(r => { m.set(r.id, r); arcIdx.set(r.id, arcText(r)); }); arcCache = [...m.values()]; }
-async function loadArc() { if (arcLoaded) return; const a = await ARC.all(); arcLoaded = true; arcSet(a); renderNav(); if (['archive', 'report'].includes(route()[0])) renderView(); }
+async function loadArc() { if (arcLoaded) return; const a = await ARC.all(), rp = await ARC.all('reports'); arcLoaded = true; arcSet(a); repCache = rp.sort((x, y) => (y.s > x.s ? 1 : -1)); renderNav(); if (['archive', 'report'].includes(route()[0])) renderView(); }
 async function archiveTasks(items, quiet) {
   items = items.filter(t => t && !t.deleted); if (!items.length) return 0;
   const now = Date.now(), recs = items.map(t => { const l = listById(t.list) || {}; return { ...JSON.parse(JSON.stringify(t)), done: true, doneAt: t.doneAt || t.updated || now, arch: now, ln: l.name || '', lc: l.color || '', lk: listKind(l), lcal: !!l.cal }; });
@@ -338,9 +338,23 @@ async function archiveTasks(items, quiet) {
   if (quiet) { persist(); renderNav(); } else commit();
   return recs.length;
 }
+/* Weekly report snapshots: once Friday is over, that week's plain-text report is saved in the archive's own section. */
+async function snapReports() {
+  if (!ARC.ok) return 0; if (!arcLoaded) await loadArc();
+  const have = new Set(repCache.map(r => r.id)), made = [], by = settings.reportGroup === 'list' ? 'list' : 'day', now = Date.now();
+  for (let off = 0; off >= -3; off--) {
+    const d = reportData(off), id = 'rep' + ymd(d.s);
+    if (now < +P.addDays(d.s, 5) || have.has(id) || !(d.tasks.length || d.meetings.length)) continue;
+    made.push({ id, s: ymd(d.s), range: repRange(d), text: reportText(d, 'plain', by), n: d.tasks.length, m: d.meetings.length, open: d.slipped.length, made: now });
+  }
+  if (!made.length) return 0;
+  await ARC.put(made, 'reports'); repCache = repCache.concat(made).sort((x, y) => (y.s > x.s ? 1 : -1));
+  if (route()[0] === 'archive') renderView(); return made.length;
+}
 async function autoArchive(quiet) {
   if (!ARC.ok || arcBusy) return 0; arcBusy = true;
   try {
+    try { await snapReports(); } catch (e) { console.warn('report snapshot', e); }
     const cut = Date.now() - ARC_DAYS * DAY, old = live().filter(t => t.done && t.id !== openId && (t.doneAt || t.updated) && (t.doneAt || t.updated) < cut);
     if (!old.length) return 0;
     const n = await archiveTasks(old, quiet); if (n) toast(`Archived ${n} completed task${n === 1 ? '' : 's'} older than ${ARC_DAYS} days`); return n;
@@ -349,22 +363,25 @@ async function autoArchive(quiet) {
 async function syncArchive() { // one-way backup: this device's archive -> one Drive file (records from other devices are merged in so nothing is lost)
   if (!ARC.ok) return;
   if (!arcLoaded) await loadArc();
-  const pend = arcCache.filter(r => !r.bk), f = await driveFind(ARC_FILE);
-  if (!pend.length && f && f.modifiedTime === settings.arcMod) return;
-  let remote = []; if (f) { const j = await driveRead(f.id); remote = (j && j.tasks) || []; }
-  const have = new Set(arcCache.map(r => r.id)), rIds = new Set(remote.map(r => r.id)), now = Date.now();
+  const pend = arcCache.filter(r => !r.bk).length + repCache.filter(r => !r.bk).length, f = await driveFind(ARC_FILE);
+  if (!pend && f && f.modifiedTime === settings.arcMod) return;
+  let remote = [], remoteR = []; if (f) { const j = await driveRead(f.id); remote = (j && j.tasks) || []; remoteR = (j && j.reports) || []; }
+  const have = new Set(arcCache.map(r => r.id)), rIds = new Set(remote.map(r => r.id)), haveR = new Set(repCache.map(r => r.id)), rRIds = new Set(remoteR.map(r => r.id)), now = Date.now();
   const add = remote.filter(r => !have.has(r.id)).map(r => ({ ...r, bk: now })), miss = arcCache.filter(r => !rIds.has(r.id));
+  const addR = remoteR.filter(r => !haveR.has(r.id)).map(r => ({ ...r, bk: now })), missR = repCache.filter(r => !rRIds.has(r.id));
   const strip = r => { const { bk, ...o } = r; return o; };
-  if (miss.length || !f) {
-    await driveWrite(f ? f.id : null, { v: 1, updated: now, tasks: [...remote, ...miss.map(strip)] }, ARC_FILE);
+  if (miss.length || missR.length || !f) {
+    await driveWrite(f ? f.id : null, { v: 1, updated: now, tasks: [...remote, ...miss.map(strip)], reports: [...remoteR, ...missR.map(strip)] }, ARC_FILE);
     const g = await driveFind(ARC_FILE); settings.arcMod = g ? g.modifiedTime : '';
   } else settings.arcMod = f.modifiedTime;
   const mark = arcCache.filter(r => !r.bk && rIds.has(r.id) || miss.includes(r)).map(r => ({ ...r, bk: now }));
+  const markR = repCache.filter(r => !r.bk && rRIds.has(r.id) || missR.includes(r)).map(r => ({ ...r, bk: now }));
   await ARC.put([...add, ...mark]); arcSet([...add, ...mark]);
+  if (addR.length || markR.length) { await ARC.put([...addR, ...markR], 'reports'); const m = new Map(repCache.map(r => [r.id, r])); [...addR, ...markR].forEach(r => m.set(r.id, r)); repCache = [...m.values()].sort((x, y) => (y.s > x.s ? 1 : -1)); }
   settings.arcLast = now; saveSettings();
 }
 function arcStatus() {
-  const n = arcCache.length, wait = arcCache.filter(r => !r.bk).length;
+  const n = arcCache.length, wait = arcCache.filter(r => !r.bk).length + repCache.filter(r => !r.bk).length;
   if (!settings.clientId || !settings.gConnected) return `${n} archived · <span class="hint">not backed up yet. Connect Google in Settings → Cloud sync to back the archive up to Google Drive.</span>`;
   if (settings.arcErr) return `${n} archived · <span class="hint warn">Backup problem: ${esc(settings.arcErr)}</span> <button class="btn sm" data-act="arcsync">Try again</button>`;
   return `${n} archived · ` + (wait ? `<span class="hint">☁ ${wait} waiting to back up to Google Drive</span> <button class="btn sm" data-act="arcsync">Back up now</button>` : `<span class="hint">☁✓ all backed up to Google Drive${settings.arcLast ? ' · ' + esc(new Date(settings.arcLast).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : ''}</span>`);
@@ -387,14 +404,26 @@ function arcResults() {
   shown.forEach(r => { const k = new Date(r.doneAt || 0).toLocaleDateString([], { month: 'long', year: 'numeric' }); if (k !== cur) { if (cur) out += '</div>'; cur = k; out += `<div class="grp">${esc(k)} · ${hit.filter(x => new Date(x.doneAt || 0).toLocaleDateString([], { month: 'long', year: 'numeric' }) === k).length}</div><div class="card tg arcgrp">`; } out += arcRow(r); });
   return out + '</div>' + (hit.length > shown.length ? `<button class="btn" data-act="arcmore">Show more (${hit.length - shown.length} more)</button>` : '') + (q ? `<p class="hint">${hit.length} match${hit.length === 1 ? '' : 'es'}</p>` : '');
 }
+function repRow(r) {
+  return `<details class="arow"><summary><span class="atitle">Weekly report — ${esc(r.range)}</span><span class="ameta">${r.n} done · ${r.m} meeting${r.m === 1 ? '' : 's'} · ${r.open} open</span><span class="abk ${r.bk ? 'ok' : ''}" title="${r.bk ? 'Backed up to Google Drive' : 'Waiting to back up to Google Drive'}">${r.bk ? '☁✓' : '☁…'}</span></summary>
+    <div class="abody"><pre class="arep">${esc(r.text)}</pre><div class="row"><button class="btn sm" data-act="arccopy" data-id="${r.id}">Copy text</button><span class="hint">Saved after Friday ended · read-only</span></div></div></details>`;
+}
+function repResults() {
+  const words = arcQ.trim().toLowerCase().split(/\s+/).filter(Boolean), hit = repCache.filter(r => !words.length || words.every(w => (r.range + ' ' + r.text).toLowerCase().includes(w)));
+  if (!arcLoaded) return '<div class="empty">Loading the archive…</div>';
+  if (!hit.length) return `<div class="empty">${repCache.length ? 'No weekly report matches that.' : 'No weekly reports saved yet. Each week’s report is saved here automatically once Friday is over.'}</div>`;
+  return hit.map(repRow).join('');
+}
 function viewArchive() {
   if (!arcLoaded) loadArc();
+  const tab = arcTab === 'reports' ? 'reports' : 'tasks';
   return `<h2 class="vt">Archive</h2><p class="sub" id="arcstat">${arcStatus()}</p>
-  <div class="card" style="margin-bottom:12px"><input id="arcq" type="search" placeholder="Search the archive (titles, notes, steps, tags, list names)" value="${esc(arcQ)}" autocomplete="off"></div>
-  <div id="arcres">${arcResults()}</div>
-  <p class="hint" style="margin-top:12px">Archived tasks are read-only. They keep their list, colour, steps, notes and dates exactly as they were, and they no longer sync with Google Tasks or Google Calendar.</p>`;
+  <div class="seg" style="margin-bottom:12px"><button class="${tab === 'tasks' ? 'on' : ''}" data-act="arctab" data-id="tasks">Completed tasks · ${arcCache.length}</button><button class="${tab === 'reports' ? 'on' : ''}" data-act="arctab" data-id="reports">Weekly reports · ${repCache.length}</button></div>
+  <div class="card" style="margin-bottom:12px"><input id="arcq" type="search" placeholder="${tab === 'reports' ? 'Search the weekly reports' : 'Search the archive (titles, notes, steps, tags, list names)'}" value="${esc(arcQ)}" autocomplete="off"></div>
+  <div id="arcres">${tab === 'reports' ? repResults() : arcResults()}</div>
+  <p class="hint" style="margin-top:12px">${tab === 'reports' ? 'Weekly reports are saved as plain text once Friday ends and never change afterwards.' : 'Archived tasks are read-only. They keep their list, colour, steps, notes and dates exactly as they were, and they no longer sync with Google Tasks or Google Calendar.'}</p>`;
 }
-document.addEventListener('input', e => { if (e.target.id === 'arcq') { arcQ = e.target.value; arcMax = 100; const r = $('#arcres'); if (r) r.innerHTML = arcResults(); } });
+document.addEventListener('input', e => { if (e.target.id === 'arcq') { arcQ = e.target.value; arcMax = 100; const r = $('#arcres'); if (r) r.innerHTML = arcTab === 'reports' ? repResults() : arcResults(); } });
 
 /* ---------- availability (busy / free, no event titles) ---------- */
 const AV_DEF = { tz: '', from: '08:00', to: '17:00', wknd: false, buf: 0, min: 30, allday: false, tasks: true, tmins: 30, skip: [], v: 2 };
@@ -1093,7 +1122,7 @@ function settingsChange(e) {
     db.prefs.updated = Date.now(); persist(); scheduleSync(); renderNav();
   } else if (id === 'importJson') {
     const f = e.target.files[0]; if (!f) return;
-    f.text().then(txt => { try { const r = JSON.parse(txt); const m = merge(db, r); db = m.data; if (Array.isArray(r.archive) && r.archive.length) { ARC.put(r.archive.filter(x => x && x.id).map(x => ({ ...x, bk: 0 }))).then(() => { arcSet(r.archive.map(x => ({ ...x, bk: 0 }))); renderNav(); }).catch(() => {}); } commit(); toast('Backup merged'); } catch { toast('That file is not a DennisDo backup'); } });
+    f.text().then(txt => { try { const r = JSON.parse(txt); const m = merge(db, r); db = m.data; if (Array.isArray(r.archive) && r.archive.length) { ARC.put(r.archive.filter(x => x && x.id).map(x => ({ ...x, bk: 0 }))).then(() => { arcSet(r.archive.map(x => ({ ...x, bk: 0 }))); renderNav(); }).catch(() => {}); } if (Array.isArray(r.archiveReports) && r.archiveReports.length) { const rr = r.archiveReports.filter(x => x && x.id && x.text).map(x => ({ ...x, bk: 0 })); ARC.put(rr, 'reports').then(() => { const m = new Map(repCache.map(x => [x.id, x])); rr.forEach(x => { if (!m.has(x.id)) m.set(x.id, x); }); repCache = [...m.values()].sort((x, y) => (y.s > x.s ? 1 : -1)); }).catch(() => {}); } commit(); toast('Backup merged'); } catch { toast('That file is not a DennisDo backup'); } });
   } else if (id === 'importIcs') {
     const f = e.target.files[0]; if (!f) return;
     f.text().then(txt => { const ev = P.parseICS(txt); if (!ev.length) return toast('No events found in that file'); openMessage(txt); });
@@ -1567,9 +1596,11 @@ document.addEventListener('click', e => {
   if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); if (go.dataset.go === 'settings') { if (t.closest('.sync')) setSection('sync', true); else setOpen = false; } navTo(go.dataset.go); return; }
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
-  const ar = t.closest('[data-act=archiveDone],[data-act=arcsync],[data-act=arcmore]');
+  const ar = t.closest('[data-act=archiveDone],[data-act=arcsync],[data-act=arcmore],[data-act=arctab],[data-act=arccopy]');
   if (ar) { const a = ar.dataset.act;
     if (a === 'arcmore') { arcMax += 100; renderView(); }
+    else if (a === 'arctab') { arcTab = ar.dataset.id; renderView(); }
+    else if (a === 'arccopy') { const r = repCache.find(x => x.id === ar.dataset.id); if (r) navigator.clipboard.writeText(r.text).then(() => toast('Report copied'), () => toast('Copy was blocked — select the text and copy it')); }
     else if (a === 'arcsync') { if (!settings.gConnected) toast('Connect Google in Settings → Cloud sync first'); else syncNow(true); }
     else { const items = live().filter(x => x.done); if (!items.length) return toast('Nothing completed to archive'); if (!confirm(`Archive ${items.length} completed task${items.length === 1 ? '' : 's'}?\n\nThey move to the Archive as read-only, keep all their details, and stop syncing with Google Tasks and Calendar. A copy is backed up to Google Drive.`)) return;
       closeDrawer(); archiveTasks(items).then(n => { if (n) toast(`Archived ${n} task${n === 1 ? '' : 's'}`); }).catch(e => toast(e.message)); }
@@ -1615,7 +1646,7 @@ function doAct(a, id) {
   else if (a === 'gdisconnect') { settings.gConnected = false; tok = ''; saveSettings(); try { google.accounts.oauth2.revoke(tok); } catch {} render(); toast('Disconnected. Your local data is kept.'); }
   else if (a === 'notify') { if (!('Notification' in window)) return toast('Notifications aren’t supported here — on iPhone, add the app to the Home Screen first'); Notification.requestPermission().then(() => render()); }
   else if (a === 'testnotify') notify('DennisDo test', 'If you can see this, alerts work on this device.');
-  else if (a === 'export') ARC.all().then(arc => { const b = new Blob([JSON.stringify({ ...db, archive: arc.map(({ bk, ...o }) => o) }, null, 2)], { type: 'application/json' }), u = URL.createObjectURL(b), l = document.createElement('a'); l.href = u; l.download = `dennisdo-backup-${todayStr()}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); });
+  else if (a === 'export') Promise.all([ARC.all(), ARC.all('reports')]).then(([arc, rps]) => { const b = new Blob([JSON.stringify({ ...db, archive: arc.map(({ bk, ...o }) => o), archiveReports: rps.map(({ bk, ...o }) => o) }, null, 2)], { type: 'application/json' }), u = URL.createObjectURL(b), l = document.createElement('a'); l.href = u; l.download = `dennisdo-backup-${todayStr()}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); });
 }
 document.addEventListener('input', e => { if (e.target.id === 'sq') { q = e.target.value; $('#sres').innerHTML = resultsHTML(); } if (e.target.id === 'f-notes') autosize(e.target); if (e.target.id === 'f-title') autosize(e.target, 0); if (e.target.id === 'p-name') { const v = $('#p-preview'); if (v) v.textContent = e.target.value.trim() || 'Dennis'; } });
 window.addEventListener('resize', () => { autosize($('#f-notes')); autosize($('#f-title'), 0); });

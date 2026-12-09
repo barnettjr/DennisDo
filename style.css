@@ -442,3 +442,4 @@ h2.vt,#side h1,.dlg h2,.fld textarea.titlein,.tile b,.next .big{font-family:var(
 .arow.kw,.arow.kp{background-image:linear-gradient(var(--kc),var(--kc));background-size:4px 100%;background-repeat:no-repeat;background-position:left top}
 #arcq{width:100%}
 @media(max-width:560px){.ameta{display:none}}
+.arep{white-space:pre-wrap;word-break:break-word;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--bg2,rgba(127,127,127,.08));border-radius:8px;padding:10px 12px;margin:6px 0 10px;max-height:420px;overflow:auto}
