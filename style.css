@@ -368,3 +368,25 @@ h2.vt,#side h1,.dlg h2,.fld textarea.titlein,.tile b,.next .big{font-family:var(
 .dgrp>summary::-webkit-details-marker{display:none}
 .dgrp>summary::before{content:"▸";display:inline-block;width:14px;transition:transform .15s}
 .dgrp[open]>summary::before{transform:rotate(90deg)}
+
+/* settings sections */
+.snav{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 14px;max-width:760px}
+.snav button{display:flex;align-items:center;gap:7px;padding:7px 14px;border:1px solid var(--line);border-radius:var(--rd,999px);background:var(--card);color:var(--mute);font:inherit;font-size:14px;cursor:pointer}
+.snav button.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.si{font-size:15px;width:18px;text-align:center}
+.sdotw{width:8px;height:8px;border-radius:50%;background:#e8a317;display:inline-block;margin-left:6px}
+.smenu,.sback{display:none}
+.sset .sbody{display:grid}
+.sset[data-sec=pers] .sbody>[data-sec]:not([data-sec=pers]),.sset[data-sec=sync] .sbody>[data-sec]:not([data-sec=sync]),.sset[data-sec=backup] .sbody>[data-sec]:not([data-sec=backup]),.sset[data-sec=about] .sbody>[data-sec]:not([data-sec=about]){display:none}
+@media(max-width:700px){
+.snav{display:none}
+.smenu{display:block;border:1px solid var(--line);border-radius:var(--rs,12px);background:var(--card);overflow:hidden;margin-top:12px}
+.smenu.open{display:none}
+.smenu button{display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;border:0;border-bottom:1px solid var(--line);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.smenu button:last-child{border:0}
+.smenu .sm{flex:1;min-width:0;display:flex;flex-direction:column}
+.smenu small{color:var(--mute);font-size:12px;margin-top:2px}
+.smenu .sc{color:var(--mute);font-size:20px}
+.sback.open{display:block;margin:10px 0 4px;padding:6px 0;border:0;background:none;color:var(--brand,#2563eb);font:inherit;font-size:15px;cursor:pointer}
+.sset:not(.open){display:none}
+}

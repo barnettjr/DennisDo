@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.08-d'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.09-a'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -806,13 +806,26 @@ function appearanceCard() {
     <div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="${th === k ? 'on' : ''}" data-act="setmode" data-id="${k}">${n}</button>`).join('')}</div>
     <p class="hint">Every style has a light and a dark version. Auto follows the device. The ${'◐'} button at the top also switches light and dark.</p></div>`;
 }
+/* Settings sections: Personalization, Cloud sync, Backup, About (desktop: side menu; phone: short list, tap to open) */
+const SETSECS = [['pers', 'Personalization', '◐', 'Name, style, colours, defaults'], ['sync', 'Cloud sync', '☁', ''], ['backup', 'Backup', '⇩', 'Export and import'], ['about', 'About', 'ⓘ', '']];
+let setSec = (() => { try { return LSX.getItem('dennisdo.setsec'); } catch (e) { return null; } })() || 'pers', setOpen = false;
+function setSection(k, open) { if (SETSECS.some(x => x[0] === k)) { setSec = k; try { LSX.setItem('dennisdo.setsec', k); } catch (e) {} } setOpen = !!open; }
+function settingsNav() {
+  const ago = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
+  const bad = !!(settings.driveErr || settings.calErr || settings.gtErr || settings.cinErr);
+  const sub = k => k === 'sync' ? (!settings.clientId || !settings.gConnected ? 'Not connected · this device only' : bad ? 'Needs attention' : 'Connected' + (settings.driveLast || settings.lastSync ? ' · synced ' + ago(settings.driveLast || settings.lastSync) : '')) : k === 'about' ? 'Version ' + APP_VERSION : (SETSECS.find(x => x[0] === k) || [])[3];
+  const dot = k => (k === 'sync' && bad ? '<span class="sdotw" title="Needs attention"></span>' : '');
+  return `<div class="snav">${SETSECS.map(([k, n, i]) => `<button class="${k === setSec ? 'on' : ''}" data-act="setsec" data-id="${k}"><span class="si">${i}</span>${n}${dot(k)}</button>`).join('')}</div>
+  <div class="smenu ${setOpen ? 'open' : ''}">${SETSECS.map(([k, n, i]) => `<button data-act="setsec" data-id="${k}" data-drill="1"><span class="si">${i}</span><span class="sm"><b>${n}${dot(k)}</b><small>${esc(sub(k))}</small></span><span class="sc">›</span></button>`).join('')}</div>
+  <button class="sback ${setOpen ? 'open' : ''}" data-act="setback">‹ Settings</button>`;
+}
 function viewSettings() {
   const origin = location.origin.startsWith('http') ? location.origin : '(host the app on https first)';
   const notif = 'Notification' in window ? Notification.permission : 'unsupported';
-  return `<h2 class="vt">Settings &amp; sync</h2><br><div class="grid" style="max-width:760px">
-  <div class="card sect"><h3>Personalize</h3><div class="fld"><label>Your name — the app is called “<span id="p-preview">${esc(userName())}</span>Do”</label><input id="p-name" maxlength="24" value="${esc(userName())}" placeholder="Dennis"></div><p class="hint">Shown in the header and your greeting. This setting syncs to your other devices. (The icon label on your home screen is set when you install the app.)</p></div>
-  ${appearanceCard()}
-  <div class="card sect"><h3>Cloud sync · Google Drive</h3>
+  return `<h2 class="vt">Settings &amp; sync</h2>${settingsNav()}<div class="sset ${setOpen ? 'open' : ''}" data-sec="${setSec}"><div class="grid sbody" style="max-width:760px">
+  <div class="card sect" data-sec="pers" style="order:1"><h3>Personalize</h3><div class="fld"><label>Your name — the app is called “<span id="p-preview">${esc(userName())}</span>Do”</label><input id="p-name" maxlength="24" value="${esc(userName())}" placeholder="Dennis"></div><p class="hint">Shown in the header and your greeting. This setting syncs to your other devices. (The icon label on your home screen is set when you install the app.)</p></div>
+  <div class="spw" data-sec="pers" style="order:2">${appearanceCard()}</div>
+  <div class="card sect" data-sec="sync" style="order:1"><h3>Cloud sync · Google Drive</h3>
     <p class="hint">Your tasks sync as one private file in a hidden app folder of your Google Drive. Only this app can see it; it doesn't show in Drive's file list. Every device that signs in with the same Google account gets the same data.</p>
     <div class="fld"><label>Google OAuth Client ID</label><input id="s-client" placeholder="1234-abc.apps.googleusercontent.com" value="${esc(settings.clientId)}"></div>
     <label class="hint"><input type="checkbox" id="s-cal" ${settings.calendar ? 'checked' : ''}> Also put reminders on my Google Calendar (gives reliable phone notifications even when this app is closed)</label>
@@ -822,27 +835,27 @@ function viewSettings() {
       <li>OAuth consent screen → External → add yourself under <b>Test users</b>. Add scopes <span class="code">drive.appdata</span> and <span class="code">calendar.events</span>.</li>
       <li>Credentials → Create → OAuth client ID → <b>Web application</b>. Under Authorized JavaScript origins add: <span class="code">${esc(origin)}</span></li>
       <li>Copy the Client ID here, press Connect Google. On your other devices, install the app, paste the same Client ID and connect.</li></ol></details></div>
-  <div class="card sect"><h3>Google Tasks · two-way sync</h3>
+  <div class="card sect" data-sec="sync" style="order:2"><h3>Google Tasks · two-way sync</h3>
     <p class="hint">Keeps this app and the Google Tasks app (Gmail, Calendar side panel, phone) in step. Your lists become Google lists, steps become subtasks, and tasks you add in Google Tasks show up here. Needs the Cloud sync above to be connected first.</p>
     <p class="hint"><b>What travels:</b> title, notes, due <i>date</i>, done/not done, steps, list. <b>Stays only here:</b> due time, reminders, repeat, priority, ★, tags, My Day. (Google Tasks has no place for those. A repeating task here still creates its next copy here.) Deleting on either side deletes on the other. Changes made on both sides: the newest edit wins.</p>
     <div class="row"><button class="btn ${settings.gtasks ? '' : 'pri'}" data-act="gtoggle">${settings.gtasks ? 'Turn off Google Tasks sync' : 'Turn on Google Tasks sync'}</button>${settings.gtasks ? '<button class="btn" data-act="syncnow">Sync now</button>' : ''}<span class="hint">${settings.gtasks ? (settings.gtErr ? '⚠ ' + esc(settings.gtErr) : (settings.gtLast ? 'Last synced ' + new Date(settings.gtLast).toLocaleString() : 'Waiting for first sync')) : 'Off on this device'}</span></div>
     <p class="hint">Turning it on sends your open tasks (and ones finished in the last 30 days) to Google Tasks, and imports your open Google tasks. You'll be asked to approve one extra permission. Turn it on once per device.</p>
     <details style="margin-top:10px"><summary class="hint">One-time setup in your Google project</summary><ol class="hint"><li>console.cloud.google.com → APIs &amp; Services → Library → enable <b>Google Tasks API</b>.</li><li>OAuth consent screen → Data access / Scopes → add <span class="code">…/auth/tasks</span>.</li><li>Come back here and turn it on, then approve the new permission.</li></ol></details></div>
-  <div class="card sect"><h3>Google Calendar · show my other calendars</h3>
+  <div class="card sect" data-sec="sync" style="order:3"><h3>Google Calendar · show my other calendars</h3>
     <p class="hint">Pulls events from the calendars you tick (your main one, Purdue, shared calendars…) into the <b>Meetings</b> view, the Next meeting card and the dashboard, with join links and a prep checklist. Each calendar gets its own list. Google stays in charge: changes there show up here, and nothing here is written back to those calendars. Ended meetings check themselves off. They don't clutter Today/Planned, and calendars other than your main one start out excluded from the Weekly report.</p>
     <div class="row"><button class="btn ${settings.calIn ? '' : 'pri'}" data-act="cintoggle">${settings.calIn ? 'Turn off' : 'Turn on'}</button>${settings.calIn ? '<button class="btn" data-act="syncnow">Sync now</button>' : ''}<span class="hint">${settings.calIn ? (settings.cinErr ? '⚠ ' + esc(settings.cinErr) : (settings.cinLast ? 'Last synced ' + new Date(settings.cinLast).toLocaleString() : 'Waiting for first sync')) : 'Off on this device'}</span></div>
     ${settings.calIn ? ((settings.calList || []).length ? `<div class="grp" style="margin-top:12px">Calendars to show</div>${settings.calList.map((c, i) => `<label class="hint" style="display:flex;gap:8px;align-items:center;padding:4px 0"><input type="checkbox" id="cs-${i}" ${(db.prefs.calSel || []).includes(c.id) ? 'checked' : ''}><span style="color:${esc(c.color || '#888')}">●</span> ${esc(c.name)}${c.primary ? ' <i>(main)</i>' : ''}</label>`).join('')}` : '<p class="hint">Your calendars will be listed here after the first sync.</p>') : ''}
     <p class="hint">Turning it on asks for one extra read-only permission (once per device). Reminder events the app creates on your main calendar are not imported back.</p>
     <details style="margin-top:10px"><summary class="hint">One-time setup in your Google project</summary><ol class="hint"><li>OAuth consent screen → Data access / Scopes → add <span class="code">…/auth/calendar.calendarlist.readonly</span> (the Calendar API is already enabled from Cloud sync).</li><li>Come back here, turn it on, and approve the new permission.</li></ol></details></div>
-  <div class="card sect"><h3>Notifications</h3>
+  <div class="card sect" data-sec="pers" style="order:3"><h3>Notifications</h3>
     <p class="hint">Status: <b>${notif}</b>. The app alerts you while it's open or running in the background. For alerts when it's fully closed, keep “Put reminders on my Google Calendar” on — the Google Calendar app delivers those on every device.</p>
     <div class="row"><button class="btn" data-act="notify">Enable notifications</button><button class="btn" data-act="testnotify">Send test</button></div></div>
-  <div class="card sect"><h3>Defaults</h3><div class="two"><div class="fld"><label>Reminder for new dated tasks</label><select id="p-remind">${[[-1, 'None'], [0, 'At due time'], [15, '15 min before'], [60, '1 hour before'], [1440, '1 day before']].map(([v, n]) => `<option value="${v}" ${(db.prefs.remind ?? -1) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+  <div class="card sect" data-sec="pers" style="order:4"><h3>Defaults</h3><div class="two"><div class="fld"><label>Reminder for new dated tasks</label><select id="p-remind">${[[-1, 'None'], [0, 'At due time'], [15, '15 min before'], [60, '1 hour before'], [1440, '1 day before']].map(([v, n]) => `<option value="${v}" ${(db.prefs.remind ?? -1) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fld"><label>Reminder for meetings</label><select id="p-mremind">${[[0, 'At start'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before'], [1440, '1 day before']].map(([v, n]) => `<option value="${v}" ${db.prefs.meetingRemind === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
     <div class="fld"><label>Time used when a task has a date but no time</label><input type="time" id="p-time" value="${db.prefs.defaultTime}"></div>
     <div class="fld"><label>Meeting prep checklist template (one step per line)</label><textarea id="p-steps">${esc(db.prefs.steps.join('\n'))}</textarea></div></div>
-  <div class="card sect"><h3>About</h3><p class="hint">Version <b>${APP_VERSION}</b>. If this doesn't match the newest version you uploaded, this device is still showing an older copy — close the app completely and reopen it.</p></div>
-  <div class="card sect"><h3>Your data</h3><div class="row"><button class="btn" data-act="export">Export JSON backup</button><label class="btn">Import JSON backup<input type="file" id="importJson" accept="application/json,.json" hidden></label><label class="btn">Import .ics invites<input type="file" id="importIcs" accept=".ics,text/calendar" hidden></label></div></div></div>`;
+  <div class="card sect" data-sec="about" style="order:1"><h3>About</h3><p class="hint">Version <b>${APP_VERSION}</b>. If this doesn't match the newest version you uploaded, this device is still showing an older copy — close the app completely and reopen it.</p></div>
+  <div class="card sect" data-sec="backup" style="order:1"><h3>Your data</h3><div class="row"><button class="btn" data-act="export">Export JSON backup</button><label class="btn">Import JSON backup<input type="file" id="importJson" accept="application/json,.json" hidden></label><label class="btn">Import .ics invites<input type="file" id="importIcs" accept=".ics,text/calendar" hidden></label></div></div></div></div>`;
 }
 function settingsChange(e) {
   const id = e.target.id;
@@ -1333,8 +1346,10 @@ document.addEventListener('click', e => {
   const star = t.closest('[data-star]'); if (star) { e.stopPropagation(); const x = byId(star.dataset.star); x.star = !x.star; touch(x); commit(); return; }
   const stepdel = t.closest('[data-stepdel]'); if (stepdel) { const x = byId(openId); if (x.ce) return; x.steps.splice(+stepdel.dataset.stepdel, 1); touch(x); commit(); return; }
   if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
-  const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); navTo(go.dataset.go); return; }
+  const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); if (go.dataset.go === 'settings') { if (t.closest('.sync')) setSection('sync', true); else setOpen = false; } navTo(go.dataset.go); return; }
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
+  const ss = t.closest('[data-act="setsec"]'); if (ss) { setSection(ss.dataset.id, ss.dataset.drill); renderView(); window.scrollTo(0, 0); return; }
+  if (t.closest('[data-act="setback"]')) { setOpen = false; renderView(); return; }
   const ns = t.closest('[data-ns]'); if (ns) { e.stopPropagation(); setDue(ns.dataset.ns, addDaysStr(todayStr(), +ns.dataset.when)); return; }
   const act = t.closest('[data-act]'); if (act) doAct(act.dataset.act, act.dataset.id);
 });
@@ -1405,7 +1420,7 @@ $('#searchBtn').onclick = () => goSearch();
 $('#bulkBtn').onclick = () => openBulk();
 $('#msgBtn').onclick = () => openMessage();
 $('#smartBtn').onclick = () => { const r = route(); openSmart('', r[0] === 'list' ? r[1] : undefined); };
-$('#sync').onclick = () => { if (!settings.clientId || !settings.gConnected) navTo('settings'); else syncNow(true); };
+$('#sync').onclick = () => { if (!settings.clientId || !settings.gConnected) { setSection('sync', true); navTo('settings'); } else syncNow(true); };
 window.addEventListener('hashchange', () => { const h = location.hash || ''; if (!h.startsWith('#/')) return; const m = h.match(/^#\/task\/(\w+)/); if (m) { if (byId(m[1])) openTask(m[1]); rs(location.pathname + '#/dash'); curHash = '#/dash'; } else curHash = h; render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkReminders(); if (settings.gConnected) syncNow(false); } });
 window.addEventListener('online', () => settings.gConnected && syncNow(false));
