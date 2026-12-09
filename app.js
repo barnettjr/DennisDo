@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.09-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.09-b'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -52,10 +52,16 @@ const DEF_PREFS = {
 };
 const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2', '#db2777', '#65a30d'];
 /* Work / personal stripe: a list that is included in the Weekly report is Work, a list that is unticked there is Personal */
-const kindOf = t => ((listById(t.list) || {}).noReport ? 'p' : 'w');
+const listKind = l => (l && l.noReport ? 'p' : 'w');
+const kindOf = t => listKind(listById(t.list));
+const assignable = () => { const a = lists().filter(l => !l.cal); return a.length ? a : lists(); }; // Google calendar lists can't receive tasks
 const kindName = k => (k === 'p' ? 'Personal' : 'Work');
 const HEX = /^#[0-9a-f]{6}$/i;
 const kindColor = k => { const c = k === 'p' ? db.prefs.persColor : db.prefs.workColor; return HEX.test(c || '') ? c : (k === 'p' ? '#378ADD' : '#D85A30'); };
+function listOpts(sel, keep) {
+  const pool = lists().filter(l => !l.cal || l.id === keep || l.id === sel);
+  return ['w', 'p'].map(k => { const a = pool.filter(l => listKind(l) === k), c = kindColor(k); return a.length ? `<optgroup label="● ${kindName(k)}" style="color:${c}">${a.map(l => `<option value="${l.id}" style="color:${c}" ${l.id === sel ? 'selected' : ''}>● ${esc(l.name)}</option>`).join('')}</optgroup>` : ''; }).join('');
+}
 const jget = (k, d) => { try { return JSON.parse(LSX.getItem(k)) ?? d; } catch { return d; } };
 let db = jget(LS_DB, null) || { lists: [{ id: 'tasks', name: 'Tasks', color: COLORS[0], updated: 1 }], tasks: [], prefs: { ...DEF_PREFS } };
 db.prefs = { ...DEF_PREFS, ...(db.prefs || {}) };
@@ -75,7 +81,7 @@ const calLink = t => { const m = t.meeting || {}; if (m.cal) return m.cal; const
 const isRO = t => { if (!t || !t.ce) return false; const l = db.lists.find(x => x.id === t.list); return !!(l && l.ro); }; // from a read-only Google calendar
 function newTask(o = {}) {
   const now = Date.now();
-  return { id: uid(), title: '', notes: '', list: lists()[0].id, due: '', time: '', remind: null, repeat: '', priority: 0, star: false, myDay: false,
+  return { id: uid(), title: '', notes: '', list: assignable()[0].id, due: '', time: '', remind: null, repeat: '', priority: 0, star: false, myDay: false,
     done: false, doneAt: 0, steps: [], tags: [], meeting: null, source: '', created: now, updated: now, ...o };
 }
 function touch(t) { t.updated = Date.now(); }
@@ -166,8 +172,9 @@ function addTasks(parsedList, defaults = {}) {
       if (!l) { l = { id: uid(), name: p.listName.replace(/\b\w/g, c => c.toUpperCase()), color: COLORS[lists().length % COLORS.length], updated: Date.now() }; db.lists.push(l); }
       list = l.id;
     }
+    if (list && (listById(list) || {}).cal) list = null; // calendar lists are read-only for tasks
     const t = newTask({ title: p.title, due: p.due, time: p.time, priority: p.priority, tags: p.tags, repeat: p.repeat, done: !!p.done,
-      list: list || lists()[0].id, remind: p.due ? (p.remind ?? db.prefs.remind) : null, doneAt: p.done ? Date.now() : 0,
+      list: list || assignable()[0].id, remind: p.due ? (p.remind ?? db.prefs.remind) : null, doneAt: p.done ? Date.now() : 0,
       ...(p.steps && p.steps.length ? { steps: p.steps.map(s => ({ t: s.t, done: !!s.done })) } : {}), ...(p.notes ? { notes: p.notes } : {}), ...(p.extra || {}) });
     db.tasks.push(t); made.push(t);
   });
@@ -194,7 +201,7 @@ function renderNav() {
   $('#side').innerHTML = `<h1>${esc(userName())}<span>Do</span></h1>` +
     VIEWS.map(([k, n, i]) => `<button class="nav ${r === k ? 'on' : ''}" data-go="${k}"><span>${i}</span>${n}${c[k] ? `<span class="n">${c[k]}</span>` : ''}</button>`).join('') +
     `<div class="sep"></div><div class="sidelabel">Lists</div>` +
-    lists().map(l => `<button class="nav ${r === 'list/' + l.id ? 'on' : ''}" data-go="list/${l.id}"><span class="dot" style="background:${l.color}"></span>${esc(l.name)}<span class="n">${live().filter(t => t.list === l.id && !t.done).length || ''}</span></button>`).join('') +
+    ['w', 'p'].map(k => { const a = lists().filter(l => listKind(l) === k); return a.length ? `<div class="sgrp k${k}"><div class="sgl">${kindName(k)}</div>${a.map(l => `<button class="nav ${r === 'list/' + l.id ? 'on' : ''}" data-go="list/${l.id}"><span class="dot" style="background:${l.color}"></span>${esc(l.name)}<span class="n">${live().filter(t => t.list === l.id && !t.done).length || ''}</span></button>`).join('')}</div>` : ''; }).join('') +
     `<button class="nav" data-act="newlist"><span>＋</span>New list</button><div class="sep"></div>` +
     `<button class="nav ${r === 'settings' ? 'on' : ''}" data-go="settings"><span>⚙</span>Settings &amp; sync</button>`;
   const tabs = [['dash', 'Home', '▦'], ['today', 'Today', '☀'], ['planned', 'Planned', '▤'], ['lists', 'Lists', '☰'], ['settings', 'More', '⚙']];
@@ -542,7 +549,7 @@ function renderDrawer() {
   <div class="two"><div class="fld"><label>Reminder</label><select id="f-remind">${[['', 'None'], [0, 'At due time'], [5, '5 min before'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before']].map(([v, n]) => `<option value="${v}" ${(t.remind == null ? '' : String(t.remind)) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fld"><label>Repeat</label><select id="f-repeat">${[['', 'Never'], ['daily', 'Daily'], ['weekdays', 'Weekdays'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']].map(([v, n]) => `<option value="${v}" ${t.repeat === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
   <div class="two"><div class="fld"><label>Priority</label><select id="f-pri">${['None', 'Low', 'Medium', 'High'].map((n, i) => `<option value="${i}" ${t.priority === i ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-    <div class="fld"><label>List</label><select id="f-list">${lists().map(l => `<option value="${l.id}" ${t.list === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select><div class="hint dkind"><i></i>${kindName(kindOf(t))} · set by the list, change it in the list’s own settings</div></div></div>
+    <div class="fld"><label>List</label><select id="f-list">${listOpts(t.list)}</select><div class="hint dkind"><i></i>${kindName(kindOf(t))} · set by the list, change it in the list’s own settings</div></div></div>
   <div class="fld"><label>Tags (comma separated)</label><input id="f-tags" value="${esc(t.tags.join(', '))}"></div>
   <div class="fld"><label>Notes</label><div id="f-notesv" class="notesv" hidden></div><textarea id="f-notes">${esc(t.notes)}</textarea></div>
   <details class="linkbox" id="f-links" hidden><summary></summary><div class="linklist"></div></details>
@@ -601,7 +608,7 @@ function openBulk(text = '') {
   const d = modal(`<h2>Add many tasks</h2><p class="hint">One task per line. Bullets and checkboxes are fine. Smart words work in every task line: <code>fri 3pm</code> <code>tomorrow</code> <code>in 2 weeks</code> <code>12/15</code> <code>every monday</code> <code>#list</code> <code>@tag</code> <code>!</code>/<code>!!</code>/<code>!!!</code> (priority)</p>
     <p class="hint"><b>Steps and notes:</b> indent <code>- step</code> (or <code>- [x] done step</code>) under a task for its checklist, and start a line with <code>&gt;</code> for its notes.</p>
     <textarea id="bulkText" placeholder="- Draft Q1 plan fri&#10;- Book travel #trips next week&#10;- [ ] Review contract !! by 12/18"></textarea>
-    <div class="row"><label class="hint">Add to list</label><select id="bulkList">${lists().map(l => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select><button class="btn sm" id="bulkPaste">Paste from clipboard</button></div>
+    <div class="row"><label class="hint">Add to list</label><select id="bulkList">${listOpts()}</select><button class="btn sm" id="bulkPaste">Paste from clipboard</button></div>
     <div class="prev" id="bulkPrev"></div><div class="row" style="justify-content:flex-end"><button class="btn" id="bulkCancel">Cancel</button><button class="btn pri" id="bulkAdd">Add</button></div>`);
   const ta = $('#bulkText', d), prev = $('#bulkPrev', d); ta.value = text;
   let parsed = [];
@@ -658,7 +665,7 @@ async function ocrImage(file, onProgress) {
 }
 function openSmart(text = '', defList) {
   const opts = (arr, v) => arr.map(([k, n]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${n}</option>`).join('');
-  const pickable = lists().filter(l => !l.cal);
+  const pickable = assignable();
   const d = modal(`<h2>Smart add</h2><p class="hint">Paste text (an email, a Teams or Slack message, notes, a list…) or add a screenshot. I pull out the title, due date and time, priority, steps, reference numbers and the likely list. Change anything below before adding.</p>
     <div class="row"><button class="btn sm" id="smPaste">Paste from clipboard</button><label class="btn sm">📷 Scan a screenshot<input type="file" id="smFile" accept="image/*" hidden></label></div>
     <div id="smStat" style="margin:6px 0;font-size:13px;min-height:1.2em"></div>
@@ -669,7 +676,7 @@ function openSmart(text = '', defList) {
     <div class="hint" id="smChips" style="margin:6px 0"></div>
     <div class="card" style="padding:12px;margin:6px 0">
       <div class="fld"><label>Task title</label><input type="text" id="smTitle"></div>
-      <div class="two"><div class="fld"><label>List</label><select id="smList">${pickable.map(l => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select></div>
+      <div class="two"><div class="fld"><label>List</label><select id="smList">${listOpts()}</select></div>
         <div class="fld"><label>Priority</label><select id="smPri">${opts([[0, 'None'], [1, 'Low'], [2, 'Medium'], [3, 'High']], 0)}</select></div></div>
       <div class="two"><div class="fld"><label>Due date</label><input type="date" id="smDue"></div><div class="fld"><label>Time</label><input type="time" id="smTime"></div></div>
       <div class="row" style="margin:-2px 0 6px"><button type="button" class="btn sm" data-now="1" title="Set the date and time to right now">⏱ Now</button></div>

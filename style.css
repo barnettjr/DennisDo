@@ -390,3 +390,6 @@ h2.vt,#side h1,.dlg h2,.fld textarea.titlein,.tile b,.next .big{font-family:var(
 .sback.open{display:block;margin:10px 0 4px;padding:6px 0;border:0;background:none;color:var(--brand,#2563eb);font:inherit;font-size:15px;cursor:pointer}
 .sset:not(.open){display:none}
 }
+
+.sgrp{border-left:3px solid var(--kc);margin:4px 0 8px 6px;padding-left:4px}
+.sgl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--sidemute,var(--mute));margin:4px 8px 2px}
