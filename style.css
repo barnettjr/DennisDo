@@ -420,3 +420,9 @@ h2.vt,#side h1,.dlg h2,.fld textarea.titlein,.tile b,.next .big{font-family:var(
 .avck{display:flex;align-items:center;gap:8px;font-size:14px;margin:6px 0}
 .avck select{width:auto}
 .hint.warn{color:var(--bad,#b45309)}
+
+.avtz{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.avtz select{width:auto;padding:4px 8px;font-size:13px}
+
+.avc .avp{background:var(--card);opacity:.78;z-index:2}
+.avlg i.avp{background:var(--card);opacity:1;border:1px solid var(--line);background-image:linear-gradient(135deg,transparent 45%,var(--line) 45%,var(--line) 55%,transparent 55%)}

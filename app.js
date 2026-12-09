@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.09-c'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.09-e'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -306,7 +306,11 @@ function repGroups(d, by) {
   return [...g.entries()];
 }
 /* ---------- availability (busy / free, no event titles) ---------- */
-const AV_DEF = { from: '08:00', to: '17:00', wknd: false, buf: 0, min: 30, allday: false, tasks: false, tmins: 30, skip: [] };
+const AV_DEF = { tz: '', from: '08:00', to: '17:00', wknd: false, buf: 0, min: 30, allday: false, tasks: false, tmins: 30, skip: [] };
+const AV_TZ = [['America/New_York', 'Eastern'], ['America/Chicago', 'Central'], ['America/Denver', 'Mountain'], ['America/Los_Angeles', 'Pacific']];
+const devTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } };
+const tzOff = (tz, d) => { try { const p = {}; new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(d).forEach(x => { p[x.type] = +x.value; }); return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(d.getTime() / 1000) * 1000) / 60000); } catch (e) { return -d.getTimezoneOffset(); } };
+const avTz = () => avCfg().tz || devTz();
 const avCfg = () => ({ ...AV_DEF, ...(db.prefs.avail || {}) });
 let avOff = 0, avOptOpen = false;
 const toMin = hm => { const [h, m] = String(hm || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
@@ -337,23 +341,29 @@ function avData(off) {
     src.forEach(x => { if (x.b > s0 && x.a < e0) { used.add(x.id); iv.push({ s: Math.max(0, Math.round((Math.max(x.a, s0) - s0) / 60000)), e: Math.min(1440, Math.round((Math.min(x.b, e0) - s0) / 60000)), k: x.k }); } });
     const inWin = iv.filter(x => x.e > lo && x.s < hi).map(x => ({ s: Math.max(x.s, lo), e: Math.min(x.e, hi), k: x.k }));
     const raw = avGaps(inWin.map(x => [x.s, x.e]), lo, hi), off2 = avGaps(inWin.map(x => [x.s - cfg.buf, x.e + cfg.buf]), lo, hi).filter(([a, b]) => b - a >= cfg.min);
-    days.push({ d: d0, label: DOW[d0.getDay()] + ' ' + MON[d0.getMonth()] + ' ' + d0.getDate(), iv: inWin, busy: avMerge(inWin.map(x => [x.s, x.e])), raw, free: off2 });
+    /* nothing that has already passed: past days are dropped, today starts at the next quarter hour */
+    const nowT = Date.now(), past = e0 <= nowT || (nowT - s0) / 60000 >= hi, cut = past ? 1440 : s0 < nowT ? Math.ceil((nowT - s0) / 900000) * 15 : 0; // a day is over once working hours end
+    const clip = (a, mn) => a.map(([p, q]) => [Math.max(p, cut), q]).filter(([p, q]) => q > p && q - p >= (mn || 0));
+    days.push({ d: d0, label: DOW[d0.getDay()] + ' ' + MON[d0.getMonth()] + ' ' + d0.getDate(), iv: inWin, busy: clip(avMerge(inWin.map(x => [x.s, x.e]))), raw: clip(raw), free: clip(off2, cfg.min), past, today: cut > 0 && !past, cut });
   }
-  const last = days[days.length - 1].d;
-  return { cfg, lo, hi, days, n: used.size, range: MON[ws.getMonth()] + ' ' + ws.getDate() + ' – ' + (last.getMonth() !== ws.getMonth() ? MON[last.getMonth()] + ' ' : '') + last.getDate(), ws };
+  const last = days[days.length - 1].d, mid = new Date(ws); mid.setDate(mid.getDate() + 2); mid.setHours(12, 0, 0, 0);
+  const tz = cfg.tz || devTz(), shift = tz ? tzOff(tz, mid) - (-mid.getTimezoneOffset()) : 0, cl = v => Math.max(0, Math.min(1440, v + shift));
+  if (shift) days.forEach(x => { const f = a => a.map(([p, q]) => [cl(p), cl(q)]).filter(([p, q]) => q > p); x.iv = x.iv.map(i => ({ ...i, s: cl(i.s), e: cl(i.e) })).filter(i => i.e > i.s); x.busy = f(x.busy); x.raw = f(x.raw); x.free = f(x.free); x.cut = x.cut ? cl(x.cut) : 0; });
+  return { cfg, tz, mid, lo: cl(lo), hi: cl(hi), days, n: used.size, range: MON[ws.getMonth()] + ' ' + ws.getDate() + ' – ' + (last.getMonth() !== ws.getMonth() ? MON[last.getMonth()] + ' ' : '') + last.getDate(), ws };
 }
-const tzName = () => { try { return (new Intl.DateTimeFormat([], { timeZoneName: 'long' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName') || {}).value || ''; } catch (e) { return ''; } };
+const tzName = (tz, at) => { try { return (new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, timeZoneName: 'long' }).formatToParts(at || new Date()).find(p => p.type === 'timeZoneName') || {}).value || ''; } catch (e) { return ''; } };
 function avText(d, mode) {
-  const lines = [`${mode === 'busy' ? 'Busy times' : 'Availability'}, ${d.range}${tzName() ? ' (' + tzName() + ')' : ''}`, ''];
-  d.days.forEach(x => {
+  const lines = [`${mode === 'busy' ? 'Busy times' : 'Availability'}, ${d.range}${tzName(d.tz, d.mid) ? ' (' + tzName(d.tz, d.mid) + ')' : ''}`, ''];
+  if (d.days.every(x => x.past)) lines.push('Nothing left this week.');
+  d.days.filter(x => !x.past).forEach(x => {
     if (mode === 'busy') lines.push(`${x.label}: ` + (x.busy.length ? 'Busy ' + x.busy.map(avR).join(', ') : 'No meetings'));
-    else lines.push(`${x.label}: ` + (x.free.length ? (x.busy.length ? 'Free ' : 'Free all day, ') + x.free.map(avR).join(', ') : x.busy.length ? 'Busy all day' : 'No availability'));
+    else lines.push(`${x.label}: ` + (x.free.length ? (x.busy.length || x.today ? 'Free ' : 'Free all day, ') + x.free.map(avR).join(', ') : x.today ? 'No availability left today' : x.busy.length ? 'Busy all day' : 'No availability'));
   });
   return lines.join('\n');
 }
 function avTable(d) {
   const th = 'style="border:1px solid #ccc;padding:4px 8px;text-align:left"';
-  return `<p><b>Availability, ${esc(d.range)}${tzName() ? ' (' + esc(tzName()) + ')' : ''}</b></p><table style="border-collapse:collapse;font-family:sans-serif;font-size:14px"><tr><th ${th}>Day</th><th ${th}>Free</th></tr>${d.days.map(x => `<tr><td ${th}>${esc(x.label)}</td><td ${th}>${x.free.length ? x.free.map(avR).map(esc).join('<br>') : x.busy.length ? 'Busy all day' : 'No availability'}</td></tr>`).join('')}</table>`;
+  return `<p><b>Availability, ${esc(d.range)}${tzName(d.tz, d.mid) ? ' (' + esc(tzName(d.tz, d.mid)) + ')' : ''}</b></p><table style="border-collapse:collapse;font-family:sans-serif;font-size:14px"><tr><th ${th}>Day</th><th ${th}>Free</th></tr>${d.days.filter(x => !x.past).map(x => `<tr><td ${th}>${esc(x.label)}</td><td ${th}>${x.free.length ? x.free.map(avR).map(esc).join('<br>') : x.busy.length ? 'Busy all day' : 'No availability'}</td></tr>`).join('')}</table>`;
 }
 async function avCopy(kind) {
   const d = avData(avOff), txt = avText(d, kind === 'busy' ? 'busy' : 'free');
@@ -363,29 +373,31 @@ async function avCopy(kind) {
     toast(kind === 'table' ? 'Table copied — paste it into an email' : kind === 'busy' ? 'Busy times copied' : 'Availability copied');
   } catch (e) { toast('Clipboard blocked — select the text and copy it'); }
 }
+const avMinOff = () => (avData(0).days.every(x => x.past) ? 1 : 0); // this week is over (weekend, or after hours Friday): start at next week
 function viewAvail() {
+  const minOff = avMinOff(); if (avOff < minOff) avOff = minOff;
   const d = avData(avOff), c = d.cfg, PX = 36, a0 = Math.max(0, Math.floor(d.lo / 60) - 1), a1 = Math.min(24, Math.ceil(d.hi / 60) + 1), H = (a1 - a0) * PX, y = m => (m / 60 - a0) * PX;
   const ln = arr => arr.reduce((n, [a, b]) => n + b - a, 0), noff = d.days.some(x => ln(x.raw) > ln(x.free));
   const col = x => `<div class="avc" style="height:${H}px"><div class="avo" style="top:0;height:${y(d.lo)}px"></div><div class="avo" style="top:${y(d.hi)}px;height:${H - y(d.hi)}px"></div><div class="avn" style="top:${y(d.lo)}px;height:${y(d.hi) - y(d.lo)}px"></div>` +
     x.free.map(([s, e]) => `<div class="avf" style="top:${y(s)}px;height:${y(e) - y(s)}px"></div>`).join('') +
     x.iv.filter(i => i.k === 't').map(i => `<div class="avt" style="top:${y(i.s)}px;height:${Math.max(6, y(i.e) - y(i.s) - 1)}px">${i.e - i.s >= 30 ? avR([i.s, i.e]) + ' tentative' : ''}</div>`).join('') +
-    x.iv.filter(i => i.k === 'b').map(i => `<div class="avb" style="top:${y(i.s)}px;height:${Math.max(6, y(i.e) - y(i.s) - 1)}px">${i.e - i.s >= 30 ? avR([i.s, i.e]) : ''}</div>`).join('') + '</div>';
+    x.iv.filter(i => i.k === 'b').map(i => `<div class="avb" style="top:${y(i.s)}px;height:${Math.max(6, y(i.e) - y(i.s) - 1)}px">${i.e - i.s >= 30 ? avR([i.s, i.e]) : ''}</div>`).join('') + (x.past || x.cut ? `<div class="avp" style="top:0;height:${x.past ? H : Math.min(H, Math.max(0, y(x.cut)))}px"></div>` : '') + '</div>';
   const hrs = []; for (let h = a0 + 1; h < a1; h++) hrs.push(`<span style="top:${(h - a0) * PX}px">${h % 12 || 12}${h === 12 ? ' PM' : h === 0 ? ' AM' : ''}</span>`);
   const mlists = db.lists.filter(l => !l.deleted && db.tasks.some(t => !t.deleted && t.list === l.id && t.meeting && t.meeting.start));
   const opt = (k, v, lab, vals) => `<label class="avl">${lab}<select data-av="${k}">${vals.map(([a, b]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
   const far = d.ws.getTime() > Date.now() + 60 * DAY;
   const noData = !settings.calIn && !live().some(t => t.meeting && t.meeting.start);
   return `<h2 class="vt">Availability</h2>
-  <div class="repnav noprint"><button class="btn sm" data-act="avprev" aria-label="Previous week">‹ Prev</button><b>${esc(d.range)}</b><button class="btn sm" data-act="avnext" aria-label="Next week">Next ›</button>${avOff ? '<button class="btn sm" data-act="avthis">This week</button>' : ''}</div>
+  <div class="repnav noprint"><button class="btn sm" data-act="avprev" aria-label="Previous week" ${avOff <= minOff ? 'disabled' : ''}>‹ Prev</button><b>${esc(d.range)}</b><button class="btn sm" data-act="avnext" aria-label="Next week">Next ›</button>${avOff > minOff ? '<button class="btn sm" data-act="avthis">' + (minOff ? 'Next week' : 'This week') + '</button>' : ''}<span class="avtz"><label class="hint" for="avtz">Show in</label><select id="avtz" data-av="tz">${AV_TZ.concat(AV_TZ.some(z => z[0] === devTz()) ? [] : [[devTz(), 'This device']]).map(([v, n]) => `<option value="${v}" ${v === d.tz ? 'selected' : ''}>${n}${n === 'This device' ? ' (' + esc(v) + ')' : ' time'}</option>`).join('')}</select></span></div>
   <p class="hint" style="margin:6px 0 10px">Only times are shown or copied, never event titles, people or places. Based on ${d.n} calendar item${d.n === 1 ? '' : 's'} DennisDo knows about this week. Microsoft 365 meetings appear only if you shared, pasted or forwarded them in.</p>
   ${noData ? '<p class="hint warn">No calendar items found yet. Turn on calendar import in Settings → Cloud sync, or this page will show you as free all week.</p>' : ''}${far ? '<p class="hint warn">Calendar sync only reaches about 60 days ahead, so this week may look emptier than it is.</p>' : ''}
   <div class="card avcard"><div class="avwrap" style="grid-template-columns:44px repeat(${d.days.length},minmax(0,1fr))"><div></div>${d.days.map(x => `<div class="avh">${x.label.replace(' ', '<br>')}</div>`).join('')}<div class="avtm" style="height:${H}px">${hrs.join('')}</div>${d.days.map(col).join('')}</div>
-  <div class="avlg"><span><i class="avf"></i>Free</span><span><i class="avb"></i>Busy</span><span><i class="avt"></i>Tentative (counts as busy)</span><span><i class="avo"></i>Outside working hours</span>${noff ? '<span><i class="avn"></i>Not offered (buffer or too short)</span>' : ''}</div></div>
+  <div class="avlg"><span><i class="avf"></i>Free</span><span><i class="avb"></i>Busy</span><span><i class="avt"></i>Tentative (counts as busy)</span><span><i class="avo"></i>Outside working hours</span>${noff ? '<span><i class="avn"></i>Not offered (buffer or too short)</span>' : ''}${d.days.some(x => x.past || x.cut) ? '<span><i class="avp"></i>Already passed</span>' : ''}</div></div>
   <div class="card noprint" style="margin:12px 0"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><b>Copy</b><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn pri sm" data-act="avcopy" data-id="free">Copy as text</button><button class="btn sm" data-act="avcopy" data-id="table">Copy as table</button><button class="btn sm" data-act="avcopy" data-id="busy">Copy busy times instead</button></div></div>
   <pre class="avtxt">${esc(avText(d, 'free'))}</pre></div>
   <details class="card avopt noprint" id="avopt" ${avOptOpen ? 'open' : ''}><summary><b>Options</b> <span class="hint">· ${esc(c.from)}–${esc(c.to)}${c.wknd ? ' · weekends' : ''}</span></summary>
     <div class="avgrid">
-      <label class="avl">Working hours from<input type="time" data-av="from" value="${esc(c.from)}"></label><label class="avl">to<input type="time" data-av="to" value="${esc(c.to)}"></label>
+      <label class="avl">Working hours from (your time zone)<input type="time" data-av="from" value="${esc(c.from)}"></label><label class="avl">to<input type="time" data-av="to" value="${esc(c.to)}"></label>
       ${opt('buf', c.buf, 'Buffer around meetings', [[0, 'None'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [30, '30 min']])}
       ${opt('min', c.min, 'Smallest free block to offer', [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour']])}
     </div>
@@ -400,6 +412,7 @@ function avChange(el) {
   const k = el.dataset.av, c = avCfg();
   if (k === 'list') { const sk = new Set(c.skip); if (el.checked) sk.delete(el.dataset.id); else sk.add(el.dataset.id); c.skip = [...sk]; }
   else if (el.type === 'checkbox') c[k] = el.checked;
+  else if (k === 'tz') c.tz = el.value;
   else if (el.type === 'time') { if (!el.value) return; c[k] = el.value; }
   else c[k] = +el.value;
   db.prefs.avail = c; db.prefs.updated = Date.now(); persist(); scheduleSync(); renderView();
@@ -1457,7 +1470,7 @@ document.addEventListener('click', e => {
   if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); if (go.dataset.go === 'settings') { if (t.closest('.sync')) setSection('sync', true); else setOpen = false; } navTo(go.dataset.go); return; }
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
-  const av = t.closest('[data-act^="av"]'); if (av) { const a = av.dataset.act; if (a === 'avprev') avOff--; else if (a === 'avnext') avOff++; else if (a === 'avthis') avOff = 0; else if (a === 'avcopy') { avCopy(av.dataset.id); return; } renderView(); return; }
+  const av = t.closest('[data-act^="av"]'); if (av) { const a = av.dataset.act; if (a === 'avprev') { if (avOff > avMinOff()) avOff--; } else if (a === 'avnext') avOff++; else if (a === 'avthis') avOff = avMinOff(); else if (a === 'avcopy') { avCopy(av.dataset.id); return; } renderView(); return; }
   const ss = t.closest('[data-act="setsec"]'); if (ss) { setSection(ss.dataset.id, ss.dataset.drill); renderView(); window.scrollTo(0, 0); return; }
   if (t.closest('[data-act="setback"]')) { setOpen = false; renderView(); return; }
   const ns = t.closest('[data-ns]'); if (ns) { e.stopPropagation(); setDue(ns.dataset.ns, addDaysStr(todayStr(), +ns.dataset.when)); return; }
