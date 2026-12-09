@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.09-b'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.09-c'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -48,7 +48,7 @@ const DAY = 864e5;
 const LS_DB = 'dennisdo.db.v1', LS_SET = 'dennisdo.settings.v1', LS_FIRED = 'dennisdo.fired.v1', LS_CAL = 'dennisdo.calmap.v1', LS_GT = 'dennisdo.gtasks.v1';
 const DEF_PREFS = {
   steps: ['Review the agenda and what I want out of it', 'Check related open tasks', 'Write down questions / decisions needed', 'Confirm join link or room'],
-  name: 'Dennis', remind: 0, meetingRemind: 30, defaultTime: '09:00', style: 'classic', workColor: '#D85A30', persColor: '#378ADD', updated: 0
+  name: 'Dennis', remind: 0, meetingRemind: 30, defaultTime: '09:00', style: 'classic', workColor: '#D85A30', persColor: '#378ADD', avail: null, updated: 0
 };
 const COLORS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#9333ea', '#0891b2', '#db2777', '#65a30d'];
 /* Work / personal stripe: a list that is included in the Weekly report is Work, a list that is unticked there is Personal */
@@ -188,7 +188,7 @@ let curHash = (location.hash || '').startsWith('#/') ? location.hash : '#/dash';
 const rs = u => { try { history.replaceState(null, '', u); } catch {} };
 function navTo(h) { curHash = '#/' + h; try { location.hash = curHash; } catch {} render(); }
 const route = () => (curHash.replace(/^#\/?/, '') || 'dash').split('/');
-const VIEWS = [['search', 'Search', '⌕'], ['dash', 'Dashboard', '▦'], ['today', 'Today', '☀'], ['important', 'Important', '★'], ['planned', 'Planned', '▤'], ['all', 'All tasks', '☰'], ['done', 'Completed', '✓'], ['report', 'Weekly report', '▥']];
+const VIEWS = [['search', 'Search', '⌕'], ['dash', 'Dashboard', '▦'], ['today', 'Today', '☀'], ['important', 'Important', '★'], ['planned', 'Planned', '▤'], ['all', 'All tasks', '☰'], ['done', 'Completed', '✓'], ['report', 'Weekly report', '▥'], ['avail', 'Availability', '◷']];
 
 function counts() {
   const td = todayStr(), open = live().filter(t => !t.done && !t.ce);
@@ -205,7 +205,7 @@ function renderNav() {
     `<button class="nav" data-act="newlist"><span>＋</span>New list</button><div class="sep"></div>` +
     `<button class="nav ${r === 'settings' ? 'on' : ''}" data-go="settings"><span>⚙</span>Settings &amp; sync</button>`;
   const tabs = [['dash', 'Home', '▦'], ['today', 'Today', '☀'], ['planned', 'Planned', '▤'], ['lists', 'Lists', '☰'], ['settings', 'More', '⚙']];
-  $('#tabs').innerHTML = tabs.map(([k, n, i]) => `<button class="${r === k || (k === 'lists' && (r.startsWith('list/') || r === 'all' || r === 'important' || r === 'done' || r === 'report')) ? 'on' : ''}" data-go="${k}"><b>${i}</b>${n}</button>`).join('');
+  $('#tabs').innerHTML = tabs.map(([k, n, i]) => `<button class="${r === k || (k === 'lists' && (r.startsWith('list/') || r === 'all' || r === 'important' || r === 'done' || r === 'report' || r === 'avail')) ? 'on' : ''}" data-go="${k}"><b>${i}</b>${n}</button>`).join('');
 }
 function render() { applyTheme(); renderNav(); renderView(); renderSync(); if (openId) renderDrawer(); afterRender(); }
 
@@ -252,6 +252,7 @@ function renderView() {
     items.forEach(t => { const k = t.doneAt ? doneDay(t) : ''; let g = days.find(x => x[0] === k); if (!g) days.push(g = [k, []]); g[1].push(t); });
     h = `<h2 class="vt">Completed</h2><p class="sub">${items.length} task${items.length === 1 ? '' : 's'} · <button class="btn sm danger" data-act="clearDone">Clear all completed</button></p>` + (days.map(([k, arr]) => group(k ? fmtDay(k) : 'No date', arr)).join('') || '<div class="empty">Nothing completed yet.</div>');
   } else if (r === 'report') h = viewReport();
+  else if (r === 'avail') h = viewAvail();
   else if (r === 'meetings') h = viewMeetings();
   else if (r === 'lists') h = viewLists();
   else if (r === 'settings') h = viewSettings();
@@ -304,6 +305,106 @@ function repGroups(d, by) {
   });
   return [...g.entries()];
 }
+/* ---------- availability (busy / free, no event titles) ---------- */
+const AV_DEF = { from: '08:00', to: '17:00', wknd: false, buf: 0, min: 30, allday: false, tasks: false, tmins: 30, skip: [] };
+const avCfg = () => ({ ...AV_DEF, ...(db.prefs.avail || {}) });
+let avOff = 0, avOptOpen = false;
+const toMin = hm => { const [h, m] = String(hm || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+const avT = m => { const h = Math.floor(m / 60) % 24, mm = m % 60; return (h % 12 || 12) + ':' + p2(mm) + ' ' + (h < 12 ? 'AM' : 'PM'); };
+const avR = ([a, b]) => { const A = avT(a), B = avT(b); return A.slice(-2) === B.slice(-2) ? A.slice(0, -3) + ' – ' + B : A + ' – ' + B; };
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function avWeek(off) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + off * 7); return d; }
+function avMerge(a) { const o = []; a.slice().sort((x, y) => x[0] - y[0]).forEach(([s, e]) => { const l = o[o.length - 1]; if (l && s <= l[1]) l[1] = Math.max(l[1], e); else o.push([s, e]); }); return o; }
+function avGaps(busy, lo, hi) { const o = []; let c = lo; avMerge(busy).forEach(([s, e]) => { if (s > c) o.push([c, Math.min(s, hi)]); c = Math.max(c, e); }); if (c < hi) o.push([c, hi]); return o.filter(([s, e]) => e > s); }
+function avData(off) {
+  const cfg = avCfg(), lo = toMin(cfg.from), hi = Math.max(toMin(cfg.to), lo + 30), ws = avWeek(off), nd = cfg.wknd ? 7 : 5, src = [];
+  live().forEach(t => {
+    const m = t.meeting;
+    if (cfg.skip.includes(t.list)) return;
+    if (m && m.start) {
+      if (m.rs === 'declined' || m.fr) return;
+      if (m.allDay && !cfg.allday) return;
+      const a = new Date(m.start).getTime(), b = m.end ? new Date(m.end).getTime() : a + 30 * 60000;
+      if (!isNaN(a)) src.push({ a, b: Math.max(b, a + 5 * 60000), k: m.rs === 'tentative' ? 't' : 'b', id: t.id });
+    } else if (cfg.tasks && t.due && t.time && !t.done) {
+      const a = new Date(t.due + 'T' + t.time).getTime(); if (!isNaN(a)) src.push({ a, b: a + cfg.tmins * 60000, k: 'b', id: t.id });
+    }
+  });
+  const used = new Set(), days = [];
+  for (let i = 0; i < nd; i++) {
+    const d0 = new Date(ws); d0.setDate(d0.getDate() + i); const s0 = d0.getTime(), e0 = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + 1).getTime();
+    const iv = [];
+    src.forEach(x => { if (x.b > s0 && x.a < e0) { used.add(x.id); iv.push({ s: Math.max(0, Math.round((Math.max(x.a, s0) - s0) / 60000)), e: Math.min(1440, Math.round((Math.min(x.b, e0) - s0) / 60000)), k: x.k }); } });
+    const inWin = iv.filter(x => x.e > lo && x.s < hi).map(x => ({ s: Math.max(x.s, lo), e: Math.min(x.e, hi), k: x.k }));
+    const raw = avGaps(inWin.map(x => [x.s, x.e]), lo, hi), off2 = avGaps(inWin.map(x => [x.s - cfg.buf, x.e + cfg.buf]), lo, hi).filter(([a, b]) => b - a >= cfg.min);
+    days.push({ d: d0, label: DOW[d0.getDay()] + ' ' + MON[d0.getMonth()] + ' ' + d0.getDate(), iv: inWin, busy: avMerge(inWin.map(x => [x.s, x.e])), raw, free: off2 });
+  }
+  const last = days[days.length - 1].d;
+  return { cfg, lo, hi, days, n: used.size, range: MON[ws.getMonth()] + ' ' + ws.getDate() + ' – ' + (last.getMonth() !== ws.getMonth() ? MON[last.getMonth()] + ' ' : '') + last.getDate(), ws };
+}
+const tzName = () => { try { return (new Intl.DateTimeFormat([], { timeZoneName: 'long' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName') || {}).value || ''; } catch (e) { return ''; } };
+function avText(d, mode) {
+  const lines = [`${mode === 'busy' ? 'Busy times' : 'Availability'}, ${d.range}${tzName() ? ' (' + tzName() + ')' : ''}`, ''];
+  d.days.forEach(x => {
+    if (mode === 'busy') lines.push(`${x.label}: ` + (x.busy.length ? 'Busy ' + x.busy.map(avR).join(', ') : 'No meetings'));
+    else lines.push(`${x.label}: ` + (x.free.length ? (x.busy.length ? 'Free ' : 'Free all day, ') + x.free.map(avR).join(', ') : x.busy.length ? 'Busy all day' : 'No availability'));
+  });
+  return lines.join('\n');
+}
+function avTable(d) {
+  const th = 'style="border:1px solid #ccc;padding:4px 8px;text-align:left"';
+  return `<p><b>Availability, ${esc(d.range)}${tzName() ? ' (' + esc(tzName()) + ')' : ''}</b></p><table style="border-collapse:collapse;font-family:sans-serif;font-size:14px"><tr><th ${th}>Day</th><th ${th}>Free</th></tr>${d.days.map(x => `<tr><td ${th}>${esc(x.label)}</td><td ${th}>${x.free.length ? x.free.map(avR).map(esc).join('<br>') : x.busy.length ? 'Busy all day' : 'No availability'}</td></tr>`).join('')}</table>`;
+}
+async function avCopy(kind) {
+  const d = avData(avOff), txt = avText(d, kind === 'busy' ? 'busy' : 'free');
+  try {
+    if (kind === 'table' && window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([avTable(d)], { type: 'text/html' }), 'text/plain': new Blob([avText(d, 'free')], { type: 'text/plain' }) })]);
+    else await navigator.clipboard.writeText(kind === 'table' ? avText(d, 'free') : txt);
+    toast(kind === 'table' ? 'Table copied — paste it into an email' : kind === 'busy' ? 'Busy times copied' : 'Availability copied');
+  } catch (e) { toast('Clipboard blocked — select the text and copy it'); }
+}
+function viewAvail() {
+  const d = avData(avOff), c = d.cfg, PX = 36, a0 = Math.max(0, Math.floor(d.lo / 60) - 1), a1 = Math.min(24, Math.ceil(d.hi / 60) + 1), H = (a1 - a0) * PX, y = m => (m / 60 - a0) * PX;
+  const ln = arr => arr.reduce((n, [a, b]) => n + b - a, 0), noff = d.days.some(x => ln(x.raw) > ln(x.free));
+  const col = x => `<div class="avc" style="height:${H}px"><div class="avo" style="top:0;height:${y(d.lo)}px"></div><div class="avo" style="top:${y(d.hi)}px;height:${H - y(d.hi)}px"></div><div class="avn" style="top:${y(d.lo)}px;height:${y(d.hi) - y(d.lo)}px"></div>` +
+    x.free.map(([s, e]) => `<div class="avf" style="top:${y(s)}px;height:${y(e) - y(s)}px"></div>`).join('') +
+    x.iv.filter(i => i.k === 't').map(i => `<div class="avt" style="top:${y(i.s)}px;height:${Math.max(6, y(i.e) - y(i.s) - 1)}px">${i.e - i.s >= 30 ? avR([i.s, i.e]) + ' tentative' : ''}</div>`).join('') +
+    x.iv.filter(i => i.k === 'b').map(i => `<div class="avb" style="top:${y(i.s)}px;height:${Math.max(6, y(i.e) - y(i.s) - 1)}px">${i.e - i.s >= 30 ? avR([i.s, i.e]) : ''}</div>`).join('') + '</div>';
+  const hrs = []; for (let h = a0 + 1; h < a1; h++) hrs.push(`<span style="top:${(h - a0) * PX}px">${h % 12 || 12}${h === 12 ? ' PM' : h === 0 ? ' AM' : ''}</span>`);
+  const mlists = db.lists.filter(l => !l.deleted && db.tasks.some(t => !t.deleted && t.list === l.id && t.meeting && t.meeting.start));
+  const opt = (k, v, lab, vals) => `<label class="avl">${lab}<select data-av="${k}">${vals.map(([a, b]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
+  const far = d.ws.getTime() > Date.now() + 60 * DAY;
+  const noData = !settings.calIn && !live().some(t => t.meeting && t.meeting.start);
+  return `<h2 class="vt">Availability</h2>
+  <div class="repnav noprint"><button class="btn sm" data-act="avprev" aria-label="Previous week">‹ Prev</button><b>${esc(d.range)}</b><button class="btn sm" data-act="avnext" aria-label="Next week">Next ›</button>${avOff ? '<button class="btn sm" data-act="avthis">This week</button>' : ''}</div>
+  <p class="hint" style="margin:6px 0 10px">Only times are shown or copied, never event titles, people or places. Based on ${d.n} calendar item${d.n === 1 ? '' : 's'} DennisDo knows about this week. Microsoft 365 meetings appear only if you shared, pasted or forwarded them in.</p>
+  ${noData ? '<p class="hint warn">No calendar items found yet. Turn on calendar import in Settings → Cloud sync, or this page will show you as free all week.</p>' : ''}${far ? '<p class="hint warn">Calendar sync only reaches about 60 days ahead, so this week may look emptier than it is.</p>' : ''}
+  <div class="card avcard"><div class="avwrap" style="grid-template-columns:44px repeat(${d.days.length},minmax(0,1fr))"><div></div>${d.days.map(x => `<div class="avh">${x.label.replace(' ', '<br>')}</div>`).join('')}<div class="avtm" style="height:${H}px">${hrs.join('')}</div>${d.days.map(col).join('')}</div>
+  <div class="avlg"><span><i class="avf"></i>Free</span><span><i class="avb"></i>Busy</span><span><i class="avt"></i>Tentative (counts as busy)</span><span><i class="avo"></i>Outside working hours</span>${noff ? '<span><i class="avn"></i>Not offered (buffer or too short)</span>' : ''}</div></div>
+  <div class="card noprint" style="margin:12px 0"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><b>Copy</b><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn pri sm" data-act="avcopy" data-id="free">Copy as text</button><button class="btn sm" data-act="avcopy" data-id="table">Copy as table</button><button class="btn sm" data-act="avcopy" data-id="busy">Copy busy times instead</button></div></div>
+  <pre class="avtxt">${esc(avText(d, 'free'))}</pre></div>
+  <details class="card avopt noprint" id="avopt" ${avOptOpen ? 'open' : ''}><summary><b>Options</b> <span class="hint">· ${esc(c.from)}–${esc(c.to)}${c.wknd ? ' · weekends' : ''}</span></summary>
+    <div class="avgrid">
+      <label class="avl">Working hours from<input type="time" data-av="from" value="${esc(c.from)}"></label><label class="avl">to<input type="time" data-av="to" value="${esc(c.to)}"></label>
+      ${opt('buf', c.buf, 'Buffer around meetings', [[0, 'None'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [30, '30 min']])}
+      ${opt('min', c.min, 'Smallest free block to offer', [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour']])}
+    </div>
+    <label class="avck"><input type="checkbox" data-av="wknd" ${c.wknd ? 'checked' : ''}> Include Saturday and Sunday</label>
+    <label class="avck"><input type="checkbox" data-av="allday" ${c.allday ? 'checked' : ''}> All-day events block the whole day (off by default, so birthdays and holidays are ignored)</label>
+    <label class="avck"><input type="checkbox" data-av="tasks" ${c.tasks ? 'checked' : ''}> Count tasks that have a time as busy, for <select data-av="tmins">${[[15, '15 min'], [30, '30 min'], [60, '1 hour'], [90, '90 min']].map(([a, b]) => `<option value="${a}" ${a === c.tmins ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
+    <p class="hint" style="margin:10px 0 4px">Calendars and lists that count as busy. Declined events and events marked “show as free” are always ignored.</p>
+    ${mlists.length ? mlists.map(l => `<label class="avck"><input type="checkbox" data-av="list" data-id="${l.id}" ${c.skip.includes(l.id) ? '' : 'checked'}> <span class="dot" style="background:${l.color};display:inline-block;width:9px;height:9px;border-radius:50%"></span> ${esc(l.name)}</label>`).join('') : '<p class="hint">No calendar items yet.</p>'}
+  </details>`;
+}
+function avChange(el) {
+  const k = el.dataset.av, c = avCfg();
+  if (k === 'list') { const sk = new Set(c.skip); if (el.checked) sk.delete(el.dataset.id); else sk.add(el.dataset.id); c.skip = [...sk]; }
+  else if (el.type === 'checkbox') c[k] = el.checked;
+  else if (el.type === 'time') { if (!el.value) return; c[k] = el.value; }
+  else c[k] = +el.value;
+  db.prefs.avail = c; db.prefs.updated = Date.now(); persist(); scheduleSync(); renderView();
+}
+document.addEventListener('toggle', e => { if (e.target.id === 'avopt') avOptOpen = e.target.open; }, true);
 function viewReport() {
   const d = reportData(repOff), by = settings.reportGroup === 'list' ? 'list' : 'day', fmt = settings.reportFmt === 'md' ? 'md' : 'plain';
   const delta = d.tasks.length - d.prevCount, pct = d.withDue.length ? Math.round(d.onTime / d.withDue.length * 100) : null;
@@ -424,7 +525,7 @@ function doneGroup(items) {
 document.addEventListener('toggle', e => { if (e.target.id === 'dgrp') doneOpen = e.target.open; }, true);
 function viewLists() {
   const c = counts();
-  const quick = [['all', 'All tasks', '☰', c.all], ['important', 'Important', '★', c.important], ['done', 'Completed', '✓', ''], ['report', 'Weekly report', '▥', '']];
+  const quick = [['all', 'All tasks', '☰', c.all], ['important', 'Important', '★', c.important], ['done', 'Completed', '✓', ''], ['report', 'Weekly report', '▥', ''], ['avail', 'Availability', '◷', '']];
   return `<h2 class="vt">Lists</h2><p class="sub"><button class="btn pri sm" data-act="newlist">＋ New list</button></p>
   <div class="grid">${quick.map(([k, n, i, cnt]) => `<button class="lcard" data-go="${k}"><div class="row" style="justify-content:space-between"><span>${i} ${n}</span><span class="hint">${cnt}</span></div></button>`).join('')}</div>
   ${listSections()}
@@ -1260,10 +1361,11 @@ function evFields(ev) {
   const link = ev.hangoutLink || (ep && ep.uri) || ((where + ' ' + desc).match(/https?:\/\/[^\s<>")\]]*(teams\.microsoft\.com|teams\.live\.com|zoom\.us|webex\.com|meet\.google\.com)[^\s<>")\]]*/i) || [''])[0];
   const attendees = (ev.attendees || []).filter(a => !a.resource).map(a => a.displayName || a.email).slice(0, 25);
   const org = ev.organizer ? (ev.organizer.displayName || ev.organizer.email || '') : '';
+  const me = (ev.attendees || []).find(a => a.self), rs = me ? me.responseStatus || '' : '', fr = ev.transparency === 'transparent'; // my reply, and 'show as free'
   return { title: ev.summary || '(no title)', due: ymd(st), time: allDay ? '' : `${p2(st.getHours())}:${p2(st.getMinutes())}`, desc,
-    meeting: { start: st.toISOString(), end: en ? en.toISOString() : '', allDay, where, link, organizer: org, attendees, agenda: [], cal: ev.htmlLink || '' } };
+    meeting: { start: st.toISOString(), end: en ? en.toISOString() : '', allDay, where, link, organizer: org, attendees, agenda: [], cal: ev.htmlLink || '', rs, fr } };
 }
-const evSig = (title, due, time, m) => JSON.stringify([title, due, time, m.start, m.end, m.allDay, m.where, m.link, (m.attendees || []).length, m.organizer, m.cal || '']);
+const evSig = (title, due, time, m) => JSON.stringify([title, due, time, m.start, m.end, m.allDay, m.where, m.link, (m.attendees || []).length, m.organizer, m.cal || '', m.rs || '', !!m.fr]);
 async function syncCalIn() {
   const now = Date.now(); let changed = false, warn = '';
   const cl = await calGet('/users/me/calendarList?minAccessRole=reader&maxResults=250'); if (!cl) throw new Error('Couldn’t read your calendar list');
@@ -1355,6 +1457,7 @@ document.addEventListener('click', e => {
   if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); if (go.dataset.go === 'settings') { if (t.closest('.sync')) setSection('sync', true); else setOpen = false; } navTo(go.dataset.go); return; }
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
+  const av = t.closest('[data-act^="av"]'); if (av) { const a = av.dataset.act; if (a === 'avprev') avOff--; else if (a === 'avnext') avOff++; else if (a === 'avthis') avOff = 0; else if (a === 'avcopy') { avCopy(av.dataset.id); return; } renderView(); return; }
   const ss = t.closest('[data-act="setsec"]'); if (ss) { setSection(ss.dataset.id, ss.dataset.drill); renderView(); window.scrollTo(0, 0); return; }
   if (t.closest('[data-act="setback"]')) { setOpen = false; renderView(); return; }
   const ns = t.closest('[data-ns]'); if (ns) { e.stopPropagation(); setDue(ns.dataset.ns, addDaysStr(todayStr(), +ns.dataset.when)); return; }
@@ -1399,7 +1502,7 @@ function doAct(a, id) {
 }
 document.addEventListener('input', e => { if (e.target.id === 'sq') { q = e.target.value; $('#sres').innerHTML = resultsHTML(); } if (e.target.id === 'f-notes') autosize(e.target); if (e.target.id === 'f-title') autosize(e.target, 0); if (e.target.id === 'p-name') { const v = $('#p-preview'); if (v) v.textContent = e.target.value.trim() || 'Dennis'; } });
 window.addEventListener('resize', () => { autosize($('#f-notes')); autosize($('#f-title'), 0); });
-document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.nspick) { if (e.target.value) setDue(e.target.dataset.nspick, e.target.value); return; } if (e.target.id === 'repfmt') { settings.reportFmt = e.target.value; saveSettings(); return; } handleChange(e); });
+document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.av) { avChange(e.target); return; } if (e.target.dataset && e.target.dataset.nspick) { if (e.target.value) setDue(e.target.dataset.nspick, e.target.value); return; } if (e.target.id === 'repfmt') { settings.reportFmt = e.target.value; saveSettings(); return; } handleChange(e); });
 function handleChange(e) { if ($('#drawer').contains(e.target)) drawerChange(e); else if ($('#view').contains(e.target)) settingsChange(e); }
 document.addEventListener('keydown', e => {
   if (e.target.id === 'f-newstep' && e.key === 'Enter' && e.target.value.trim()) { const t = byId(openId); if (t.ce) return; t.steps.push({ t: e.target.value.trim(), done: false }); touch(t); commit(); setTimeout(() => $('#f-newstep')?.focus(), 0); }

@@ -393,3 +393,30 @@ h2.vt,#side h1,.dlg h2,.fld textarea.titlein,.tile b,.next .big{font-family:var(
 
 .sgrp{border-left:3px solid var(--kc);margin:4px 0 8px 6px;padding-left:4px}
 .sgl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--sidemute,var(--mute));margin:4px 8px 2px}
+
+/* availability */
+:root{--avfree:#EAF3DE;--avfreeb:#97C459;--avbusy:#B4B2A9;--avbusyt:#2C2C2A;--avtent:#5F5E5A;--avout:var(--bg,#f3f4f6)}
+:root[data-mode=dark]{--avfree:#27391f;--avfreeb:#4b6b36;--avbusy:#6b6a64;--avbusyt:#f1efe8;--avtent:#b4b2a9}
+.avcard{padding:12px 14px}
+.avwrap{display:grid;font-size:11px;color:var(--mute)}
+.avh{text-align:center;padding:2px 0 6px;font-weight:600;color:var(--ink);line-height:1.25}
+.avtm{position:relative}.avtm span{position:absolute;right:6px;transform:translateY(-6px)}
+.avc{position:relative;border-left:1px solid var(--line)}
+.avc>div{position:absolute;left:0;right:0}
+.avc .avo{background:var(--avout);opacity:.9}
+.avc .avn{background:var(--card)}
+.avc .avf{background:var(--avfree)}
+.avc .avb{left:3px;right:3px;background:var(--avbusy);color:var(--avbusyt);border-radius:4px;padding:2px 5px;font-size:10.5px;line-height:1.25;overflow:hidden}
+.avc .avt{left:3px;right:3px;background:var(--card);border:1px dashed var(--avtent);color:var(--avtent);border-radius:4px;padding:2px 5px;font-size:10.5px;line-height:1.25;overflow:hidden}
+.avlg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-top:12px}
+.avlg span{display:flex;align-items:center;gap:6px}
+.avlg i{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid var(--line)}
+.avlg i.avf{background:var(--avfree);border-color:var(--avfreeb)}.avlg i.avb{background:var(--avbusy);border-color:var(--avbusy)}
+.avlg i.avt{background:var(--card);border:1px dashed var(--avtent)}.avlg i.avo{background:var(--avout)}.avlg i.avn{background:var(--card)}
+.avtxt{font-family:var(--mono,ui-monospace,monospace);font-size:12.5px;line-height:1.55;background:var(--bg,#f3f4f6);border-radius:8px;padding:10px 12px;margin:10px 0 0;white-space:pre-wrap}
+.avopt summary{cursor:pointer}
+.avgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.avl{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mute)}
+.avck{display:flex;align-items:center;gap:8px;font-size:14px;margin:6px 0}
+.avck select{width:auto}
+.hint.warn{color:var(--bad,#b45309)}
