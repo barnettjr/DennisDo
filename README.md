@@ -89,3 +89,5 @@ Settings → Appearance: pick a style (Classic, Calm Paper, Graphite Focus, Bold
 **Availability time zone.** A "Show in" menu on the Availability page switches the grid and the copied text between Eastern, Central, Mountain and Pacific time. Your working hours stay in your own time zone (this device's), and the page converts them, so 8 AM to 5 PM Central shows as 9 AM to 6 PM Eastern or 6 AM to 3 PM Pacific. The copied heading names the zone. The choice syncs with your other settings.
 
 **Availability only looks forward.** Days that are over are left out of the copied text and faded in the grid, and today starts at the next quarter hour. Once working hours end, today counts as over too. On a weekend (or Friday evening) the page opens on next week, and ‹ Prev stops at the current week.
+
+**Scheduled tasks count as busy.** On the Availability page, open tasks that have both a date and a time now block that time (30 minutes by default, changeable in Options). Tasks with only a date, done tasks and anything outside your working hours are ignored, and you can untick any list in Options to leave its tasks out.

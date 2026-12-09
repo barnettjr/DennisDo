@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.09-e'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.09-f'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -306,12 +306,12 @@ function repGroups(d, by) {
   return [...g.entries()];
 }
 /* ---------- availability (busy / free, no event titles) ---------- */
-const AV_DEF = { tz: '', from: '08:00', to: '17:00', wknd: false, buf: 0, min: 30, allday: false, tasks: false, tmins: 30, skip: [] };
+const AV_DEF = { tz: '', from: '08:00', to: '17:00', wknd: false, buf: 0, min: 30, allday: false, tasks: true, tmins: 30, skip: [], v: 2 };
 const AV_TZ = [['America/New_York', 'Eastern'], ['America/Chicago', 'Central'], ['America/Denver', 'Mountain'], ['America/Los_Angeles', 'Pacific']];
 const devTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } };
 const tzOff = (tz, d) => { try { const p = {}; new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(d).forEach(x => { p[x.type] = +x.value; }); return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(d.getTime() / 1000) * 1000) / 60000); } catch (e) { return -d.getTimezoneOffset(); } };
 const avTz = () => avCfg().tz || devTz();
-const avCfg = () => ({ ...AV_DEF, ...(db.prefs.avail || {}) });
+const avCfg = () => { const a = db.prefs.avail || {}; return { ...AV_DEF, ...a, ...(a.v ? {} : { tasks: true }), v: 2 }; }; // v2: scheduled tasks count as busy by default (older saved settings are upgraded)
 let avOff = 0, avOptOpen = false;
 const toMin = hm => { const [h, m] = String(hm || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 const avT = m => { const h = Math.floor(m / 60) % 24, mm = m % 60; return (h % 12 || 12) + ':' + p2(mm) + ' ' + (h < 12 ? 'AM' : 'PM'); };
@@ -383,7 +383,7 @@ function viewAvail() {
     x.iv.filter(i => i.k === 't').map(i => `<div class="avt" style="top:${y(i.s)}px;height:${Math.max(6, y(i.e) - y(i.s) - 1)}px">${i.e - i.s >= 30 ? avR([i.s, i.e]) + ' tentative' : ''}</div>`).join('') +
     x.iv.filter(i => i.k === 'b').map(i => `<div class="avb" style="top:${y(i.s)}px;height:${Math.max(6, y(i.e) - y(i.s) - 1)}px">${i.e - i.s >= 30 ? avR([i.s, i.e]) : ''}</div>`).join('') + (x.past || x.cut ? `<div class="avp" style="top:0;height:${x.past ? H : Math.min(H, Math.max(0, y(x.cut)))}px"></div>` : '') + '</div>';
   const hrs = []; for (let h = a0 + 1; h < a1; h++) hrs.push(`<span style="top:${(h - a0) * PX}px">${h % 12 || 12}${h === 12 ? ' PM' : h === 0 ? ' AM' : ''}</span>`);
-  const mlists = db.lists.filter(l => !l.deleted && db.tasks.some(t => !t.deleted && t.list === l.id && t.meeting && t.meeting.start));
+  const mlists = db.lists.filter(l => !l.deleted && db.tasks.some(t => !t.deleted && t.list === l.id && ((t.meeting && t.meeting.start) || (t.due && t.time))));
   const opt = (k, v, lab, vals) => `<label class="avl">${lab}<select data-av="${k}">${vals.map(([a, b]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
   const far = d.ws.getTime() > Date.now() + 60 * DAY;
   const noData = !settings.calIn && !live().some(t => t.meeting && t.meeting.start);
@@ -403,8 +403,8 @@ function viewAvail() {
     </div>
     <label class="avck"><input type="checkbox" data-av="wknd" ${c.wknd ? 'checked' : ''}> Include Saturday and Sunday</label>
     <label class="avck"><input type="checkbox" data-av="allday" ${c.allday ? 'checked' : ''}> All-day events block the whole day (off by default, so birthdays and holidays are ignored)</label>
-    <label class="avck"><input type="checkbox" data-av="tasks" ${c.tasks ? 'checked' : ''}> Count tasks that have a time as busy, for <select data-av="tmins">${[[15, '15 min'], [30, '30 min'], [60, '1 hour'], [90, '90 min']].map(([a, b]) => `<option value="${a}" ${a === c.tmins ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
-    <p class="hint" style="margin:10px 0 4px">Calendars and lists that count as busy. Declined events and events marked “show as free” are always ignored.</p>
+    <label class="avck"><input type="checkbox" data-av="tasks" ${c.tasks ? 'checked' : ''}> Count my scheduled tasks (open tasks with a date and time) as busy, for <select data-av="tmins">${[[15, '15 min'], [30, '30 min'], [60, '1 hour'], [90, '90 min']].map(([a, b]) => `<option value="${a}" ${a === c.tmins ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
+    <p class="hint" style="margin:10px 0 4px">Lists and calendars that count as busy. Declined events and events marked “show as free” are always ignored.</p>
     ${mlists.length ? mlists.map(l => `<label class="avck"><input type="checkbox" data-av="list" data-id="${l.id}" ${c.skip.includes(l.id) ? '' : 'checked'}> <span class="dot" style="background:${l.color};display:inline-block;width:9px;height:9px;border-radius:50%"></span> ${esc(l.name)}</label>`).join('') : '<p class="hint">No calendar items yet.</p>'}
   </details>`;
 }
