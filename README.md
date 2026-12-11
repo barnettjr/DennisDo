@@ -103,3 +103,14 @@ Settings → Appearance: pick a style (Classic, Calm Paper, Graphite Focus, Bold
 **List colour shades.** List dots (sidebar, Lists, dropdowns, headings) are now shades of your Work or Personal colour, so the colour tells you the type at a glance and each list still has its own tone. Shades follow the order of the lists in each group, and they change when you change the Work/Personal colours. Turn it off in Settings → Personalization ("Use shades of these colours for each list's dot") to go back to each list's own colour. The setting syncs.
 
 **Sync status on phones, and reconnecting.** On a phone the sync status is a round cloud button next to search: green ring = synced, spinning = syncing, red with "!" = sync stopped (tap to reconnect); hold/tap shows the time. When you reopen the app it syncs on its own. The one-hour Google sign-in token is now kept on the device (cleared by Settings → Disconnect), so reopening within the hour needs no sign-in. After an hour, browsers don't allow a silent re-sign-in without a tap, so if the silent attempt is blocked the first tap anywhere in the app reconnects and syncs.
+
+## Faster calendar (ICS) sync — optional
+
+Google Calendar refreshes subscribed ICS/iCal feeds (for example an Outlook calendar published as an ICS link, or a school or team calendar) only every 12–24 hours, so those events can show up in DennisDo late. DennisDo already imports your Google calendars, so the fix is to get the feed into Google Calendar faster. The open-source script **[GAS-ICS-Sync](https://github.com/derekantrican/GAS-ICS-Sync)** (a Google Apps Script, GPL-3.0) does that on a much shorter schedule. It runs in your own Google account, separately from DennisDo; nothing in DennisDo's code changes.
+
+1. Get the calendar's ICS link (for Outlook: publish the calendar and copy the ICS link, if your organization allows publishing).
+2. Open the GAS-ICS-Sync page above and follow its instructions to make your own copy of the script and add the ICS link. It copies the feed's events into a Google Calendar of your choice (a separate calendar for it is recommended).
+3. In the script, set its timer trigger to run as often as you like (every 5–15 minutes is typical).
+4. In DennisDo, go to Settings → Google Calendar → "Calendars to show" and tick that Google Calendar. Its events then arrive on DennisDo's normal sync, each calendar in its own list.
+
+Notes: the script only copies events into Google Calendar, and DennisDo only reads them (nothing is written back to the feed). Google may limit access if many people use the shared copy of the script at once, so make your own copy. Unticking the calendar in DennisDo later removes its list and the imported items (archived items stay).
