@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.10-b'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.10-c'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -216,9 +216,12 @@ function taskRow(t, opts = {}) {
   return `<div class="t k${kindOf(t)} ${t.done ? 'done' : ''} p${t.priority}" data-open="${t.id}">
     <button class="ck" data-done="${t.id}" aria-label="Complete">✓</button>
     <div class="tb"><div class="ti">${opts.hl ? hl(t.title, opts.hl) : esc(t.title)}</div>${opts.snip ? `<div class="snip">${opts.snip}</div>` : ''}
-      <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : ''}${steps}${t.myDay && !opts.noDay ? '<span>☀ My Day</span>' : ''}${opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : ''}${t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? '<span>🔔</span>' : ''}</div></div>
+      <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : ''}${steps}${t.myDay && !opts.noDay ? '<span>☀ My Day</span>' : ''}${opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : ''}${t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? '<span>🔔</span>' : ''}${linkChips(t)}</div></div>
     <button class="st ${t.star ? 'on' : ''}" data-star="${t.id}" aria-label="Important">${t.star ? '★' : '☆'}</button></div>`;
 }
+/* links Google attaches to a task (a Keep note, an email, a chat message…) — read-only, shown as chips */
+const lkInfo = l => { const ty = l.type || 'generic'; if (ty === 'keep_note') return ['📝', 'Keep note']; if (ty === 'email') return ['✉', 'Email']; if (ty === 'chat_message') return ['💬', 'Chat message']; let h = ''; try { h = new URL(l.u).hostname.replace(/^www\./, ''); } catch (e) {} return ['🔗', l.d || h || 'Link']; };
+const linkChips = (t, big) => (t.links || []).filter(l => l && /^https?:\/\//i.test(l.u)).map(l => { const [i, n] = lkInfo(l); return `<a class="lk ${big ? 'big' : ''}" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer" title="${esc(l.d || n)}">${i} ${big ? 'Open ' + esc(n) : esc(n)}</a>`; }).join('');
 const group = (title, arr, cls = '') => arr.length ? `<div class="grp ${cls}">${title} · ${arr.length}</div><div class="card tg">${arr.map(t => taskRow(t)).join('')}</div>` : '';
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.time || '').localeCompare(b.time || '') || b.priority - a.priority || a.created - b.created;
 
@@ -391,6 +394,7 @@ function arcRow(r) {
   const body = [r.notes ? `<div class="anotes">${esc(r.notes)}</div>` : '',
     (r.steps || []).length ? `<div>${r.steps.map(s => `<div class="hint">${s.done ? '☑' : '☐'} ${esc(s.t)}</div>`).join('')}</div>` : '',
     (r.tags || []).length ? `<div class="hint">${r.tags.map(x => '#' + esc(x)).join(' ')}</div>` : '',
+    (r.links || []).length ? `<div class="lkrow">${linkChips(r)}</div>` : '',
     `<div class="hint">${[r.due ? 'Due ' + esc(fmtDay(r.due)) + (r.time ? ' ' + esc(fmtTime(r.time)) : '') : '', 'Completed ' + dt(r.doneAt), r.created ? 'Created ' + dt(r.created) : '', 'Archived ' + dt(r.arch)].filter(Boolean).join(' · ')}</div>`,
     m && m.start ? `<div class="hint">📅 ${esc(fmtDT(new Date(m.start)))}${m.end ? ' – ' + esc(fmtTime(ymdTime(new Date(m.end)))) : ''}${m.where ? ' · ' + esc(m.where) : ''}${(m.attendees || []).length ? ' · ' + m.attendees.length + ' people' : ''}${m.cal ? ` · <a href="${esc(m.cal)}" target="_blank" rel="noopener">Open in Google Calendar ↗</a>` : ''}</div>` : ''].join('');
   return `<details class="arow k${r.lk === 'p' ? 'p' : 'w'}"><summary><span class="atitle">${esc(r.title || '(no title)')}</span><span class="ameta">${esc(r.ln || '')} · ${dt(r.doneAt)}</span><span class="abk ${r.bk ? 'ok' : ''}" title="${r.bk ? 'Backed up to Google Drive ' + dt(r.bk) : 'Not backed up to Google Drive yet'}">${r.bk ? '☁✓' : '☁…'}</span></summary><div class="abody">${body}</div></details>`;
@@ -787,6 +791,7 @@ function renderDrawer() {
     <div class="fld"><label>List</label><select id="f-list">${listOpts(t.list)}</select><div class="hint dkind"><i></i>${kindName(kindOf(t))} · set by the list, change it in the list’s own settings</div></div></div>
   <div class="fld"><label>Tags (comma separated)</label><input id="f-tags" value="${esc(t.tags.join(', '))}"></div>
   <div class="fld"><label>Notes</label><div id="f-notesv" class="notesv" hidden></div><textarea id="f-notes">${esc(t.notes)}</textarea></div>
+  ${(t.links || []).length ? `<div class="fld"><label>Linked from Google</label><div class="lkrow">${linkChips(t, true)}</div></div>` : ''}
   <details class="linkbox" id="f-links" hidden><summary></summary><div class="linklist"></div></details>
   <div class="fld"><label>Steps</label><div id="steps">${t.steps.map((s, i) => `<div class="step ${s.done ? 'done' : ''}"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''}><input type="text" data-steptext="${i}" value="${esc(s.t)}"><button class="st" data-stepdel="${i}">✕</button></div>`).join('')}
     <div class="step"><span>＋</span><input type="text" id="f-newstep" placeholder="Add a step and press Enter"></div></div></div>
@@ -1313,6 +1318,7 @@ function gtApply(t, g, kids, flat, keep) {
   if (JSON.stringify(steps) !== JSON.stringify(t.steps)) t.steps = steps;
   touch(t);
 }
+const gLinks = (t, g) => { const L = (g.links || []).filter(x => x && /^https?:\/\//i.test(x.link || '')).map(x => ({ type: x.type || 'generic', d: String(x.description || '').slice(0, 120), u: x.link })); if (JSON.stringify(L) === JSON.stringify(t.links || [])) return false; if (L.length) t.links = L; else delete t.links; return true; };
 async function syncGTasks() {
   const map = jget(LS_GT, {}); const ns = map.__ns || (map.__ns = {}); const noSteps = t => !!t.repeat || !!ns[t.id]; // Google refuses subtasks under a repeating task
   const now = Date.now(), recent = now - 30 * DAY, MAXW = 90;
@@ -1413,10 +1419,11 @@ async function syncGTasks() {
       else {
         if (!(g.title || '').trim()) continue;
         t = newTask({ title: g.title, list: gl.id, source: 'google', gt: g.id }); db.tasks.push(t); gtApply(t, g, kidsOf.get(g.id) || [], flatG, noSteps(t));
-        live.add(g.id); map[t.id] = { gu: stampOf(g), lu: t.updated, gl: gl.gl }; changed = true; continue;
+        live.add(g.id); gLinks(t, g); map[t.id] = { gu: stampOf(g), lu: t.updated, gl: gl.gl }; changed = true; continue;
       }
     }
     live.add(g.id);
+    if (!t.arch && !t.deleted && gLinks(t, g)) changed = true; // Keep / email links (read-only); no timestamp bump, so nothing is written back to Google
     if (t.arch) continue; // archived here: leave the Google task exactly as it is, no more syncing
     if (t.deleted) { // deleted here -> delete there
       if (writes < MAXW) { await w('DELETE', `/lists/${gl.gl}/tasks/${g.id}`); map[t.id] = { gu: 0, lu: t.updated, gl: gl.gl }; } else held++;
@@ -1595,6 +1602,7 @@ document.addEventListener('click', e => {
   const stepdel = t.closest('[data-stepdel]'); if (stepdel) { const x = byId(openId); if (x.ce) return; x.steps.splice(+stepdel.dataset.stepdel, 1); touch(x); commit(); return; }
   if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); if (go.dataset.go === 'settings') { if (t.closest('.sync')) setSection('sync', true); else setOpen = false; } navTo(go.dataset.go); return; }
+  if (t.closest('a.lk')) { e.stopPropagation(); return; } // links to Keep / email open in a new tab without opening the task
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
   const ar = t.closest('[data-act=archiveDone],[data-act=arcsync],[data-act=arcmore],[data-act=arctab],[data-act=arccopy]');
   if (ar) { const a = ar.dataset.act;
