@@ -2,13 +2,14 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.11-b'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.11-c'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
   try { window.localStorage.setItem('_t', '1'); window.localStorage.removeItem('_t'); } catch { ok = false; }
   return { getItem: k => { try { return ok ? window.localStorage.getItem(k) : (k in mem ? mem[k] : null); } catch { return mem[k] ?? null; } },
-           setItem: (k, v) => { try { if (ok) return window.localStorage.setItem(k, v); } catch {} mem[k] = String(v); } };
+           setItem: (k, v) => { try { if (ok) return window.localStorage.setItem(k, v); } catch {} mem[k] = String(v); },
+           removeItem: k => { try { if (ok) return window.localStorage.removeItem(k); } catch {} delete mem[k]; } };
 })();
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1179,12 +1180,17 @@ const loadGIS = () => new Promise((res, rej) => {
   if (window.google && google.accounts && google.accounts.oauth2) return res();
   const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = res; s.onerror = () => rej(new Error('Offline — can’t reach Google')); document.head.appendChild(s);
 });
+const LS_TOK = 'dennisdo.tok.v1'; // the one-hour Google token is kept on this device so reopening the app within the hour needs no sign-in
+function tokLoad() { try { const j = JSON.parse(LSX.getItem(LS_TOK) || 'null'); if (j && j.t && j.e > Date.now() + 60000 && j.c === settings.clientId + scopes()) { tok = j.t; tokExp = j.e; } } catch (e) {} }
+function tokSave() { try { LSX.setItem(LS_TOK, JSON.stringify({ t: tok, e: tokExp, c: settings.clientId + scopes() })); } catch (e) {} }
+function tokClear() { tok = ''; tokExp = 0; try { LSX.removeItem(LS_TOK); } catch (e) {} }
 async function gToken(interactive) {
+  if (!tok) tokLoad();
   if (tok && Date.now() < tokExp - 60000) return tok;
   await loadGIS();
   return new Promise((res, rej) => {
     if (!gClient || gClient._cid !== settings.clientId + scopes()) { gClient = google.accounts.oauth2.initTokenClient({ client_id: settings.clientId, scope: scopes(), callback: () => {} }); gClient._cid = settings.clientId + scopes(); }
-    gClient.callback = r => { if (r.error) return rej(new Error(r.error_description || r.error)); tok = r.access_token; tokExp = Date.now() + (r.expires_in || 3600) * 1000;
+    gClient.callback = r => { if (r.error) return rej(new Error(r.error_description || r.error)); tok = r.access_token; tokExp = Date.now() + (r.expires_in || 3600) * 1000; tokSave();
       if (!settings.gConnected) { settings.gConnected = true; saveSettings(); } res(tok); };
     gClient.error_callback = e => rej(new Error(e.type === 'popup_closed' ? 'Sign-in cancelled' : (e.type || 'sign-in failed')));
     gClient.requestAccessToken({ prompt: interactive ? (settings.gConnected ? '' : 'consent') : 'none' });
@@ -1192,7 +1198,7 @@ async function gToken(interactive) {
 }
 async function gfetch(url, opts = {}, retry = true) {
   const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + tok } });
-  if (r.status === 401 && retry) { tok = ''; await gToken(false); return gfetch(url, opts, false); }
+  if (r.status === 401 && retry) { tokClear(); await gToken(false); return gfetch(url, opts, false); }
   return r;
 }
 async function driveFind(name = 'dennisdo-data.json') {
@@ -1240,16 +1246,25 @@ async function syncNow(interactive = false) {
     if (settings.calendar) { try { await syncCalendar(); settings.calLast = Date.now(); settings.calErr = ''; } catch (e) { console.warn(e); settings.calErr = e.message; if (interactive) toast(e.message); } }
     settings.lastSync = Date.now(); saveSettings(); syncMsg = '';
     render(); if (interactive) toast('Synced');
-  } catch (e) { syncMsg = 'error'; console.warn(e); settings.driveErr = e.message; saveSettings(); if (interactive) toast('Sync problem: ' + e.message); renderSync(e.message); }
+  } catch (e) { syncMsg = 'error'; console.warn(e); settings.driveErr = e.message; saveSettings(); if (!interactive) armReconnect(); if (interactive) toast('Sync problem: ' + e.message); renderSync(e.message); }
   finally { syncing = false; renderSync(); if (route()[0] === 'dash' && !document.querySelector('dialog[open]') && !openId) render(); }
 }
 function scheduleSync() { clearTimeout(syncTimer); if (settings.gConnected) syncTimer = setTimeout(() => syncNow(false), 2500); }
 function renderSync(err) {
   const b = $('#sync'); if (!b) return;
-  if (!settings.clientId || !settings.gConnected) { b.className = 'chip'; b.textContent = '☁ Not syncing'; b.title = 'Set up Google sync in Settings'; return; }
-  if (syncing) { b.className = 'chip'; b.textContent = '☁ Syncing…'; return; }
-  if (syncMsg === 'error') { b.className = 'chip bad'; b.textContent = '☁ Tap to reconnect'; b.title = err || ''; return; }
-  b.className = 'chip ok'; b.textContent = '☁ Synced ' + (settings.lastSync ? new Date(settings.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+  const set = (cls, text, title) => { b.className = 'chip ' + cls; b.innerHTML = '<span class="si">☁</span><span class="sl"> ' + esc(text) + '</span>'; b.title = title || text; b.setAttribute('aria-label', title || text); };
+  if (!settings.clientId || !settings.gConnected) return set('', 'Not syncing', 'Not syncing — tap to set up Google sync');
+  if (syncing) return set('busy', 'Syncing…');
+  if (syncMsg === 'error') return set('bad', 'Tap to reconnect', 'Sync stopped — tap to reconnect' + (err ? ' (' + err + ')' : ''));
+  const t = settings.lastSync ? new Date(settings.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  set('ok', 'Synced ' + t, 'Synced ' + t + ' — tap to sync now');
+}
+/* After a silent sign-in fails (browsers block pop-ups that aren't from a tap), the first tap anywhere reconnects. */
+let reArm = false;
+function armReconnect() {
+  if (reArm || !settings.gConnected) return; reArm = true;
+  const go = () => { reArm = false; document.removeEventListener('pointerup', go, true); if (syncMsg === 'error' && !syncing) syncNow(true); };
+  document.addEventListener('pointerup', go, true);
 }
 
 /* ---- Google Calendar mirror: one deterministic event per reminder task ---- */
@@ -1674,7 +1689,7 @@ function doAct(a, id) {
     settings.gtasks = !settings.gtasks; settings.gtErr = ''; saveSettings(); tok = ''; gClient = null; render();
     if (settings.gtasks) syncNow(true); else toast('Google Tasks sync is off. Nothing was deleted anywhere.');
   }
-  else if (a === 'gdisconnect') { settings.gConnected = false; tok = ''; saveSettings(); try { google.accounts.oauth2.revoke(tok); } catch {} render(); toast('Disconnected. Your local data is kept.'); }
+  else if (a === 'gdisconnect') { const old = tok; tokClear(); settings.gConnected = false; saveSettings(); try { google.accounts.oauth2.revoke(old); } catch {} render(); toast('Disconnected. Your local data is kept.'); }
   else if (a === 'notify') { if (!('Notification' in window)) return toast('Notifications aren’t supported here — on iPhone, add the app to the Home Screen first'); Notification.requestPermission().then(() => render()); }
   else if (a === 'testnotify') notify('DennisDo test', 'If you can see this, alerts work on this device.');
   else if (a === 'export') Promise.all([ARC.all(), ARC.all('reports')]).then(([arc, rps]) => { const b = new Blob([JSON.stringify({ ...db, archive: arc.map(({ bk, ...o }) => o), archiveReports: rps.map(({ bk, ...o }) => o) }, null, 2)], { type: 'application/json' }), u = URL.createObjectURL(b), l = document.createElement('a'); l.href = u; l.download = `dennisdo-backup-${todayStr()}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); });
