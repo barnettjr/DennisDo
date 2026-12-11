@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.11-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.11-b'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -58,9 +58,21 @@ const assignable = () => { const a = lists().filter(l => !l.cal); return a.lengt
 const kindName = k => (k === 'p' ? 'Personal' : 'Work');
 const HEX = /^#[0-9a-f]{6}$/i;
 const kindColor = k => { const c = k === 'p' ? db.prefs.persColor : db.prefs.workColor; return HEX.test(c || '') ? c : (k === 'p' ? '#378ADD' : '#D85A30'); };
+/* list dot colours: shades of the Work / Personal colour (can be turned off in Settings → Personalization) */
+const shadeOn = () => db.prefs.shades !== false;
+function hexHsl(h) { const n = parseInt(h.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; let H = 0; if (d) H = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; const L = (mx + mn) / 2; return [H * 60, d ? d / (1 - Math.abs(2 * L - 1)) : 0, L]; }
+function hslHex(H, S, L) { const a = S * Math.min(L, 1 - L), f = n => { const k = (n + H / 30) % 12; return Math.round(255 * (L - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); }
+function lcol(l) {
+  if (!l) return '';
+  if (!shadeOn() || !l.id) return l.color || '';
+  const k = listKind(l), pool = db.lists.filter(x => !x.deleted && listKind(x) === k), i = pool.findIndex(x => x.id === l.id), n = pool.length;
+  if (i < 0 || n < 2) return kindColor(k);
+  const [H, S, L0] = hexHsl(kindColor(k)), base = Math.max(.4, Math.min(.58, L0)), span = Math.min(.4, .06 * (n - 1)), L = base - span / 2 + span * i / (n - 1);
+  return hslHex(H, S, Math.max(.2, Math.min(.8, L)));
+}
 function listOpts(sel, keep) {
   const pool = lists().filter(l => !l.cal || l.id === keep || l.id === sel);
-  return ['w', 'p'].map(k => { const a = pool.filter(l => listKind(l) === k), c = kindColor(k); return a.length ? `<optgroup label="● ${kindName(k)}" style="color:${c}">${a.map(l => `<option value="${l.id}" style="color:${c}" ${l.id === sel ? 'selected' : ''}>● ${esc(l.name)}</option>`).join('')}</optgroup>` : ''; }).join('');
+  return ['w', 'p'].map(k => { const a = pool.filter(l => listKind(l) === k), c = kindColor(k); return a.length ? `<optgroup label="● ${kindName(k)}" style="color:${c}">${a.map(l => `<option value="${l.id}" style="color:${lcol(l)}" ${l.id === sel ? 'selected' : ''}>● ${esc(l.name)}</option>`).join('')}</optgroup>` : ''; }).join('');
 }
 const jget = (k, d) => { try { return JSON.parse(LSX.getItem(k)) ?? d; } catch { return d; } };
 let db = jget(LS_DB, null) || { lists: [{ id: 'tasks', name: 'Tasks', color: COLORS[0], updated: 1 }], tasks: [], prefs: { ...DEF_PREFS } };
@@ -201,7 +213,7 @@ function renderNav() {
   $('#side').innerHTML = `<h1>${esc(userName())}<span>Do</span></h1>` +
     VIEWS.map(([k, n, i]) => `<button class="nav ${r === k ? 'on' : ''}" data-go="${k}"><span>${i}</span>${n}${c[k] ? `<span class="n">${c[k]}</span>` : ''}</button>`).join('') +
     `<div class="sep"></div><div class="sidelabel">Lists</div>` +
-    ['w', 'p'].map(k => { const a = lists().filter(l => listKind(l) === k); return a.length ? `<div class="sgrp k${k}"><div class="sgl">${kindName(k)}</div>${a.map(l => `<button class="nav ${r === 'list/' + l.id ? 'on' : ''}" data-go="list/${l.id}"><span class="dot" style="background:${l.color}"></span>${esc(l.name)}<span class="n">${live().filter(t => t.list === l.id && !t.done).length || ''}</span></button>`).join('')}</div>` : ''; }).join('') +
+    ['w', 'p'].map(k => { const a = lists().filter(l => listKind(l) === k); return a.length ? `<div class="sgrp k${k}"><div class="sgl">${kindName(k)}</div>${a.map(l => `<button class="nav ${r === 'list/' + l.id ? 'on' : ''}" data-go="list/${l.id}"><span class="dot" style="background:${lcol(l)}"></span>${esc(l.name)}<span class="n">${live().filter(t => t.list === l.id && !t.done).length || ''}</span></button>`).join('')}</div>` : ''; }).join('') +
     `<button class="nav" data-act="newlist"><span>＋</span>New list</button><div class="sep"></div>` +
     `<button class="nav ${r === 'settings' ? 'on' : ''}" data-go="settings"><span>⚙</span>Settings &amp; sync</button>`;
   const tabs = [['dash', 'Home', '▦'], ['today', 'Today', '☀'], ['planned', 'Planned', '▤'], ['lists', 'Lists', '☰'], ['settings', 'More', '⚙']];
@@ -245,10 +257,10 @@ function renderView() {
     const items = undated();
     h = `<h2 class="vt">Needs scheduling</h2><p class="sub">Open tasks with no due date, oldest first.</p>` + (items.length ? `<div class="card tg">${items.map(t => taskRow(t)).join('')}</div>` : '<div class="empty">Everything has a date.</div>');
   } else if (r === 'all') {
-    h = `<h2 class="vt">All tasks</h2>` + lists().map(l => group(`<span style="color:${l.color}">●</span> ${esc(l.name)}`, open.filter(t => t.list === l.id).sort(byDue))).join('') + (open.length ? '' : '<div class="empty">No open tasks 🎉</div>');
+    h = `<h2 class="vt">All tasks</h2>` + lists().map(l => group(`<span style="color:${lcol(l)}">●</span> ${esc(l.name)}`, open.filter(t => t.list === l.id).sort(byDue))).join('') + (open.length ? '' : '<div class="empty">No open tasks 🎉</div>');
   } else if (r === 'list') {
     const l = listById(arg), items = live().filter(t => t.list === l.id);
-    h = `<h2 class="vt" style="color:${l.color}">${esc(l.name)}</h2><p class="sub">${l.cal ? `<span class="hint">📅 Google Calendar list${l.ro ? ' · read-only' : ''} — it can’t be renamed or deleted here. To stop showing it, untick it in Settings → Google Calendar.</span>` : `<button class="btn sm" data-act="renlist" data-id="${l.id}">Rename</button> <button class="btn sm danger" data-act="dellist" data-id="${l.id}">Delete list</button>`}</p><label class="hint" style="display:flex;gap:8px;align-items:center;margin:-4px 0 10px"><input type="checkbox" id="l-rep" data-id="${l.id}" ${l.noReport ? '' : 'checked'}> Include this list in the Weekly report (untick for personal lists)</label>` +
+    h = `<h2 class="vt" style="color:${lcol(l)}">${esc(l.name)}</h2><p class="sub">${l.cal ? `<span class="hint">📅 Google Calendar list${l.ro ? ' · read-only' : ''} — it can’t be renamed or deleted here. To stop showing it, untick it in Settings → Google Calendar.</span>` : `<button class="btn sm" data-act="renlist" data-id="${l.id}">Rename</button> <button class="btn sm danger" data-act="dellist" data-id="${l.id}">Delete list</button>`}</p><label class="hint" style="display:flex;gap:8px;align-items:center;margin:-4px 0 10px"><input type="checkbox" id="l-rep" data-id="${l.id}" ${l.noReport ? '' : 'checked'}> Include this list in the Weekly report (untick for personal lists)</label>` +
       group('Open', items.filter(t => !t.done).sort(byDue)) + doneGroup(items.filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 30)) + (items.length ? '' : '<div class="empty">Empty list. Add a task above — it lands here when you add <code>#' + esc(l.name) + '</code>.</div>');
   } else if (r === 'done') {
     const items = live().filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 300), days = [];
@@ -334,7 +346,7 @@ function arcSet(recs) { const m = new Map(arcCache.map(r => [r.id, r])); recs.fo
 async function loadArc() { if (arcLoaded) return; const a = await ARC.all(), rp = await ARC.all('reports'); arcLoaded = true; arcSet(a); repCache = rp.sort((x, y) => (y.s > x.s ? 1 : -1)); renderNav(); if (['archive', 'report'].includes(route()[0])) renderView(); }
 async function archiveTasks(items, quiet) {
   items = items.filter(t => t && !t.deleted); if (!items.length) return 0;
-  const now = Date.now(), recs = items.map(t => { const l = listById(t.list) || {}; return { ...JSON.parse(JSON.stringify(t)), done: true, doneAt: t.doneAt || t.updated || now, arch: now, ln: l.name || '', lc: l.color || '', lk: listKind(l), lcal: !!l.cal }; });
+  const now = Date.now(), recs = items.map(t => { const l = listById(t.list) || {}; return { ...JSON.parse(JSON.stringify(t)), done: true, doneAt: t.doneAt || t.updated || now, arch: now, ln: l.name || '', lc: lcol(l) || '', lk: listKind(l), lcal: !!l.cal }; });
   await ARC.put(recs); // saved in the archive first, only then removed from the live data
   items.forEach(t => { const keep = { id: t.id, list: t.list, created: t.created, done: true, doneAt: t.doneAt || t.updated || now, gt: t.gt, ce: t.ce, source: t.source }; Object.keys(t).forEach(k => delete t[k]); Object.assign(t, keep, { title: '', notes: '', steps: [], tags: [], deleted: true, arch: 1, updated: now }); });
   arcSet(recs);
@@ -530,7 +542,7 @@ function viewAvail() {
     <label class="avck"><input type="checkbox" data-av="allday" ${c.allday ? 'checked' : ''}> All-day events block the whole day (off by default, so birthdays and holidays are ignored)</label>
     <label class="avck"><input type="checkbox" data-av="tasks" ${c.tasks ? 'checked' : ''}> Count my scheduled tasks (open tasks with a date and time) as busy, for <select data-av="tmins">${[[15, '15 min'], [30, '30 min'], [60, '1 hour'], [90, '90 min']].map(([a, b]) => `<option value="${a}" ${a === c.tmins ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
     <p class="hint" style="margin:10px 0 4px">Lists and calendars that count as busy. Declined events and events marked “show as free” are always ignored.</p>
-    ${mlists.length ? mlists.map(l => `<label class="avck"><input type="checkbox" data-av="list" data-id="${l.id}" ${c.skip.includes(l.id) ? '' : 'checked'}> <span class="dot" style="background:${l.color};display:inline-block;width:9px;height:9px;border-radius:50%"></span> ${esc(l.name)}</label>`).join('') : '<p class="hint">No calendar items yet.</p>'}
+    ${mlists.length ? mlists.map(l => `<label class="avck"><input type="checkbox" data-av="list" data-id="${l.id}" ${c.skip.includes(l.id) ? '' : 'checked'}> <span class="dot" style="background:${lcol(l)};display:inline-block;width:9px;height:9px;border-radius:50%"></span> ${esc(l.name)}</label>`).join('') : '<p class="hint">No calendar items yet.</p>'}
   </details>`;
 }
 function avChange(el) {
@@ -650,7 +662,7 @@ function afterRender() { if (searchFocusPending && route()[0] === 'search') { se
 /* lists grouped into Work (included in the Weekly report) and Personal, each section carries its stripe colour */
 function listCard(l) {
   const all = live().filter(t => t.list === l.id), o = all.filter(t => !t.done).length, pc = all.length ? Math.round((all.length - o) / all.length * 100) : 0;
-  return `<button class="lcard" data-go="list/${l.id}"><div class="row" style="justify-content:space-between"><span><span style="color:${l.color}">●</span> ${esc(l.name)}</span><span class="hint">${o} open</span></div><div class="bar"><i style="width:${pc}%;background:${l.color}"></i></div></button>`;
+  return `<button class="lcard" data-go="list/${l.id}"><div class="row" style="justify-content:space-between"><span><span style="color:${lcol(l)}">●</span> ${esc(l.name)}</span><span class="hint">${o} open</span></div><div class="bar"><i style="width:${pc}%;background:${lcol(l)}"></i></div></button>`;
 }
 function listSections() {
   return [['w', lists().filter(l => !l.noReport)], ['p', lists().filter(l => l.noReport)]].filter(([, a]) => a.length)
@@ -688,7 +700,7 @@ function undated() {
 function ageTxt(t) { if (!(t.created > 1e12)) return ''; const d = Math.floor((Date.now() - t.created) / DAY); return d < 1 ? 'new' : d < 100 ? d + 'd' : Math.floor(d / 7) + 'w'; }
 function schedCard(items) {
   const rows = items.slice(0, 5).map(t => { const l = listById(t.list) || {};
-    return `<div class="ns k${kindOf(t)}"><span class="nsd" style="background:${l.color || 'var(--mute)'}" title="${esc(l.name || '')}"></span><a href="#" class="nst" data-open="${t.id}">${esc(t.title)}</a>${t.star ? '<span class="nsstar">★</span>' : ''}<span class="nsa" title="${ageTxt(t) ? 'Added ' + (ageTxt(t) === 'new' ? 'today' : ageTxt(t) + ' ago') : ''}">${ageTxt(t)}</span>` +
+    return `<div class="ns k${kindOf(t)}"><span class="nsd" style="background:${lcol(l) || 'var(--mute)'}" title="${esc(l.name || '')}"></span><a href="#" class="nst" data-open="${t.id}">${esc(t.title)}</a>${t.star ? '<span class="nsstar">★</span>' : ''}<span class="nsa" title="${ageTxt(t) ? 'Added ' + (ageTxt(t) === 'new' ? 'today' : ageTxt(t) + ' ago') : ''}">${ageTxt(t)}</span>` +
       `<span class="nsq"><button class="btn sm" data-ns="${t.id}" data-when="0">Today</button><button class="btn sm" data-ns="${t.id}" data-when="1">Tmrw</button><label class="btn sm nspick" title="Pick a date">📅<input type="date" data-nspick="${t.id}" aria-label="Pick date"></label></span></div>`; }).join('');
   return `<div class="card nscard"><h3>Needs scheduling <span class="hint">${items.length}</span><button class="btn sm" data-go="unscheduled">See all</button></h3>${rows}${items.length > 5 ? `<div class="hint" style="padding-top:6px">Showing 5 of ${items.length}, oldest first</div>` : ''}</div>`;
 }
@@ -1047,7 +1059,7 @@ function appearanceCard() {
     <div class="grp" style="margin-top:0">Style <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· syncs to all your devices</span></div>
     <div class="stylegrid">${Object.keys(STYLES).map(id => `<button class="stylebtn ${id === cur ? 'on' : ''}" data-act="setstyle" data-id="${id}" aria-pressed="${id === cur}">${sw(id)}<b>${STYLES[id][0]}${id === cur ? ' ✓' : ''}</b><span class="d">${STYLES[id][1]}</span></button>`).join('')}</div>
     <div class="grp">Work and personal colours <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· syncs to all your devices</span></div>
-    <div class="kset"><label><input type="color" id="k-work" value="${kindColor('w')}"><span>Work</span></label><label><input type="color" id="k-pers" value="${kindColor('p')}"><span>Personal</span></label><button class="btn sm" data-act="kreset">Reset</button></div>
+    <div class="kset"><label><input type="color" id="k-work" value="${kindColor('w')}"><span>Work</span></label><label><input type="color" id="k-pers" value="${kindColor('p')}"><span>Personal</span></label><button class="btn sm" data-act="kreset">Reset</button></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-shade" ${shadeOn() ? 'checked' : ''}> Use shades of these colours for each list’s dot</label></div>
     <p class="hint">The stripe on the left of every task. A task is Work when its list is included in the Weekly report and Personal when that box is unticked (set per list).</p>
     <div class="grp">Light or dark <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· this device only</span></div>
     <div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="${th === k ? 'on' : ''}" data-act="setmode" data-id="${k}">${n}</button>`).join('')}</div>
@@ -1107,6 +1119,7 @@ function viewSettings() {
 }
 function settingsChange(e) {
   const id = e.target.id;
+  if (id === 'k-shade') { db.prefs.shades = e.target.checked; db.prefs.updated = Date.now(); persist(); scheduleSync(); render(); return; }
   if (id === 'k-work' || id === 'k-pers') { if (!HEX.test(e.target.value)) return; db.prefs[id === 'k-work' ? 'workColor' : 'persColor'] = e.target.value; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); toast((id === 'k-work' ? 'Work' : 'Personal') + ' colour saved'); return; }
   if (id === 'l-rep') { const l = db.lists.find(x => x.id === e.target.dataset.id); if (l) { l.noReport = !e.target.checked; l.updated = Date.now(); commit(); toast(l.noReport ? 'Hidden from the Weekly report' : 'Included in the Weekly report'); } return; }
   if (id.startsWith('cs-')) {
