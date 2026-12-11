@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.10-c'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.11-a'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -1111,10 +1111,12 @@ function settingsChange(e) {
   if (id === 'l-rep') { const l = db.lists.find(x => x.id === e.target.dataset.id); if (l) { l.noReport = !e.target.checked; l.updated = Date.now(); commit(); toast(l.noReport ? 'Hidden from the Weekly report' : 'Included in the Weekly report'); } return; }
   if (id.startsWith('cs-')) {
     const c = (settings.calList || [])[+id.slice(3)]; if (!c) return;
+    const cl = db.lists.find(x => x.cal === c.id && !x.deleted), cn = cl && !e.target.checked ? db.tasks.filter(t => t.list === cl.id && !t.deleted && !t.arch).length : 0;
+    if (cl && !e.target.checked && !confirm(`Stop importing “${c.name}”?\n\nThis removes its list and ${cn} imported item${cn === 1 ? '' : 's'} from DennisDo. Anything already archived stays in the Archive. Nothing changes in Google Calendar, and ticking it again brings the events back.`)) { e.target.checked = true; return; }
     const sel = new Set(db.prefs.calSel || []); e.target.checked ? sel.add(c.id) : sel.delete(c.id);
-    db.prefs.calSel = [...sel]; db.prefs.updated = Date.now();
+    db.prefs.calSel = [...sel]; db.prefs.updated = Date.now(); if (cl && !e.target.checked) dropCalList(cl);
     
-    commit(); toast(e.target.checked ? 'Importing “' + c.name + '” on the next sync' : 'Stopped importing “' + c.name + '” (items already imported stay)'); return;
+    commit(); toast(e.target.checked ? 'Importing “' + c.name + '” on the next sync' : 'Stopped importing “' + c.name + '” and removed its list (archived items stay)'); return;
   }
   if (id === 's-client') { settings.clientId = e.target.value.trim(); saveSettings(); }
   else if (id === 's-cal') { settings.calendar = e.target.checked; saveSettings(); }
@@ -1512,12 +1514,19 @@ function evFields(ev) {
     meeting: { start: st.toISOString(), end: en ? en.toISOString() : '', allDay, where, link, organizer: org, attendees, agenda: [], cal: ev.htmlLink || '', rs, fr } };
 }
 const evSig = (title, due, time, m) => JSON.stringify([title, due, time, m.start, m.end, m.allDay, m.where, m.link, (m.attendees || []).length, m.organizer, m.cal || '', m.rs || '', !!m.fr]);
+/* Unticking a calendar removes its list and the items imported from it (archived items stay in the Archive). Google Calendar itself is never touched. */
+function dropCalList(l) {
+  const now = Date.now(); let n = 0;
+  db.tasks.forEach(t => { if (t.list === l.id && !t.deleted && !t.arch) { t.deleted = true; t.ce = ''; t.updated = now; n++; if (openId === t.id) closeDrawer(); } });
+  if (!l.deleted) { l.deleted = true; l.updated = now; }
+  return n;
+}
 async function syncCalIn() {
   const now = Date.now(); let changed = false, warn = '';
   const cl = await calGet('/users/me/calendarList?minAccessRole=reader&maxResults=250'); if (!cl) throw new Error('Couldn’t read your calendar list');
   const cals = (cl.items || []).filter(c => !c.deleted).map(c => ({ id: c.id, name: c.summaryOverride || c.summary || c.id, color: c.backgroundColor || '', primary: !!c.primary, ro: !['owner', 'writer'].includes(c.accessRole) }));
   settings.calList = cals; saveSettings();
-  if (!Array.isArray(db.prefs.calSel)) { const pr = cals.find(c => c.primary); db.prefs.calSel = pr ? [pr.id] : []; db.prefs.updated = now; changed = true; }
+  let selNew = false; if (!Array.isArray(db.prefs.calSel)) { const pr = cals.find(c => c.primary); db.prefs.calSel = pr ? [pr.id] : []; db.prefs.updated = now; changed = true; selNew = true; }
   const byCe = new Map(db.tasks.filter(t => t.ce).map(t => [t.ce, t]));
   const tMin = new Date(now - 7 * DAY).toISOString(), tMax = new Date(now + 60 * DAY).toISOString(), gone = [];
   let inWin = 0;
@@ -1554,6 +1563,7 @@ async function syncCalIn() {
     } while (pt && pages < 4);
     if (pt) warn = 'Some calendars have more events than I load at once; showing the earliest ones.';
   }
+  if (!selNew && cals.length) { let rm = 0, rl = 0; db.lists.forEach(l => { if (l.cal && !l.deleted && !db.prefs.calSel.includes(l.cal)) { rm += dropCalList(l); rl++; } }); if (rl) { changed = true; toast(`Removed ${rl} calendar list${rl === 1 ? '' : 's'} you stopped importing (${rm} item${rm === 1 ? '' : 's'}; archived items stay)`); } }
   const nLinked = db.tasks.filter(t => t.ce && !t.deleted).length;
   if (gone.length > Math.max(5, Math.round(nLinked * 0.4))) warn = `${gone.length} calendar events look cancelled at once, so I kept them here. If that's right, delete them here too.`;
   else gone.forEach(t => { t.deleted = true; touch(t); changed = true; });
