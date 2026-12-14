@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.14-e'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.14-f'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -301,17 +301,19 @@ let repOff = 0; // 0 = this week, -1 = last week, ...
 const dlabel = (d, o) => d.toLocaleDateString(undefined, o || { weekday: 'short', month: 'short', day: 'numeric' });
 const inRep = () => { const ex = new Set(db.lists.filter(l => l.noReport).map(l => l.id)); return live().concat(arcCache).filter(t => !ex.has(t.list)); }; // archived tasks still count in older weeks' reports
 function reportData(off) {
-  const today = P.sod(new Date()), s = P.addDays(today, -((today.getDay() + 6) % 7) + 7 * off), e = P.addDays(s, 7), S = +s, E = +e, now = Date.now();
+  const today = P.sod(new Date()), s = P.addDays(today, -((today.getDay() + 6) % 7) + 7 * off), e = P.addDays(s, 7), now = Date.now();
+  // Report week = Mon–Fri. Weekend work belongs to the FOLLOWING week's report: the window runs from the Saturday before Monday up to (not including) the next Saturday.
+  const w0 = P.addDays(s, -2), w1 = P.addDays(s, 5), S = +w0, E = +w1;
   const isDone = (t, a, b) => t.done && t.doneAt >= a && t.doneAt < b;
   const tasks = inRep().filter(t => !t.meeting && isDone(t, S, E)).sort((a, b) => a.doneAt - b.doneAt);
-  const prevCount = inRep().filter(t => !t.meeting && isDone(t, +P.addDays(s, -7), S)).length;
+  const prevCount = inRep().filter(t => !t.meeting && isDone(t, +P.addDays(w0, -7), S)).length;
   const withDue = tasks.filter(t => t.due), onTime = withDue.filter(t => doneDay(t) <= t.due).length;
   const mt = t => +new Date(t.meeting.start);
   const meetings = inRep().filter(t => t.meeting && mt(t) >= S && mt(t) < E && mt(t) <= now).sort((a, b) => mt(a) - mt(b));
-  const sy = ymd(s), ey = ymd(e), ty = todayStr();
+  const sy = ymd(w0), ey = ymd(w1), ty = todayStr();
   const slipped = inRep().filter(t => !t.done && !t.meeting && t.due && t.due >= sy && t.due < ey && t.due < ty).sort(byDue);
-  const next = inRep().filter(t => !t.done && t.due && t.due >= ey && t.due < ymd(P.addDays(e, 7))).sort(byDue);
-  return { s, e, fri: P.addDays(s, 4), tasks, prevCount, withDue, onTime, meetings, slipped, next };
+  const next = inRep().filter(t => !t.done && t.due && t.due >= ey && t.due < ymd(P.addDays(w1, 7))).sort(byDue);
+  return { s, e, w0, fri: P.addDays(s, 4), tasks, prevCount, withDue, onTime, meetings, slipped, next };
 }
 const repRange = d => `${dlabel(d.s, { month: 'short', day: 'numeric' })} – ${dlabel(d.fri, { month: 'short', day: 'numeric', year: 'numeric' })}`;
 function repGroups(d, by) {
@@ -357,14 +359,14 @@ async function archiveTasks(items, quiet) {
 /* Weekly report snapshots: once Friday is over, that week's plain-text report is saved in the archive's own section. */
 async function snapReports() {
   if (!ARC.ok) return 0; if (!arcLoaded) await loadArc();
-  const have = new Set(repCache.map(r => r.id)), made = [], by = settings.reportGroup === 'list' ? 'list' : 'day', now = Date.now();
+  const have = new Set(repCache.filter(r => r.v === 2).map(r => r.id)), made = [], by = settings.reportGroup === 'list' ? 'list' : 'day', now = Date.now();
   for (let off = 0; off >= -3; off--) {
     const d = reportData(off), id = 'rep' + ymd(d.s);
     if (now < +P.addDays(d.s, 5) || have.has(id) || !(d.tasks.length || d.meetings.length)) continue;
-    made.push({ id, s: ymd(d.s), range: repRange(d), text: reportText(d, 'plain', by), n: d.tasks.length, m: d.meetings.length, open: d.slipped.length, made: now });
+    made.push({ id, s: ymd(d.s), range: repRange(d), text: reportText(d, 'plain', by), n: d.tasks.length, m: d.meetings.length, open: d.slipped.length, made: now, v: 2 });
   }
   if (!made.length) return 0;
-  await ARC.put(made, 'reports'); repCache = repCache.concat(made).sort((x, y) => (y.s > x.s ? 1 : -1));
+  await ARC.put(made, 'reports'); repCache = repCache.filter(r => !made.some(m => m.id === r.id)).concat(made).sort((x, y) => (y.s > x.s ? 1 : -1));
   if (route()[0] === 'archive') renderView(); return made.length;
 }
 async function autoArchive(quiet) {
@@ -384,14 +386,14 @@ async function syncArchive() { // one-way backup: this device's archive -> one D
   let remote = [], remoteR = []; if (f) { const j = await driveRead(f.id); remote = (j && j.tasks) || []; remoteR = (j && j.reports) || []; }
   const have = new Set(arcCache.map(r => r.id)), rIds = new Set(remote.map(r => r.id)), haveR = new Set(repCache.map(r => r.id)), rRIds = new Set(remoteR.map(r => r.id)), now = Date.now();
   const add = remote.filter(r => !have.has(r.id)).map(r => ({ ...r, bk: now })), miss = arcCache.filter(r => !rIds.has(r.id));
-  const addR = remoteR.filter(r => !haveR.has(r.id)).map(r => ({ ...r, bk: now })), missR = repCache.filter(r => !rRIds.has(r.id));
+  const addR = remoteR.filter(r => !haveR.has(r.id)).map(r => ({ ...r, bk: now })), missR = repCache.filter(r => !rRIds.has(r.id) || !r.bk);
   const strip = r => { const { bk, ...o } = r; return o; };
   if (miss.length || missR.length || !f) {
-    await driveWrite(f ? f.id : null, { v: 1, updated: now, tasks: [...remote, ...miss.map(strip)], reports: [...remoteR, ...missR.map(strip)] }, ARC_FILE);
+    await driveWrite(f ? f.id : null, { v: 1, updated: now, tasks: [...remote, ...miss.map(strip)], reports: [...remoteR.filter(x => !missR.some(m => m.id === x.id)), ...missR.map(strip)] }, ARC_FILE);
     const g = await driveFind(ARC_FILE); settings.arcMod = g ? g.modifiedTime : '';
   } else settings.arcMod = f.modifiedTime;
   const mark = arcCache.filter(r => !r.bk && rIds.has(r.id) || miss.includes(r)).map(r => ({ ...r, bk: now }));
-  const markR = repCache.filter(r => !r.bk && rRIds.has(r.id) || missR.includes(r)).map(r => ({ ...r, bk: now }));
+  const markR = repCache.filter(r => missR.includes(r)).map(r => ({ ...r, bk: now }));
   await ARC.put([...add, ...mark]); arcSet([...add, ...mark]);
   if (addR.length || markR.length) { await ARC.put([...addR, ...markR], 'reports'); const m = new Map(repCache.map(r => [r.id, r])); [...addR, ...markR].forEach(r => m.set(r.id, r)); repCache = [...m.values()].sort((x, y) => (y.s > x.s ? 1 : -1)); }
   settings.arcLast = now; saveSettings();
@@ -564,6 +566,7 @@ function viewReport() {
   const groups = repGroups(d, by);
   return `<h2 class="vt">Weekly report</h2>
   <div class="repnav noprint"><button class="btn sm" data-act="repprev" aria-label="Previous week">‹ Prev</button><b>${esc(repRange(d))}</b><button class="btn sm" data-act="repnext" ${repOff >= 0 ? 'disabled' : ''} aria-label="Next week">Next ›</button>${repOff ? '<button class="btn sm" data-act="repthis">This week</button>' : ''}</div>
+  <p class="hint noprint" style="margin-top:8px">Includes the weekend before (${esc(dlabel(d.w0, { month: 'short', day: 'numeric' }))}–${esc(dlabel(P.addDays(d.w0, 1), { month: 'short', day: 'numeric' }))}); this week’s weekend counts toward next week.</p>
   ${db.lists.some(l => l.noReport && !l.deleted) ? `<p class="hint noprint" style="margin-top:8px">Not included: ${db.lists.filter(l => l.noReport && !l.deleted).map(l => esc(l.name)).join(', ')} <button class="btn sm" data-go="lists">Change</button></p>` : ''}
   <div class="printonly"><b>${esc(repRange(d))}</b> · generated ${esc(new Date().toLocaleDateString())}</div>
   <div class="grid tiles" style="margin-top:12px">
