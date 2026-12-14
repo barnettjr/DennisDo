@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.14-c'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.14-d'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -287,7 +287,7 @@ function viewMeetings() {
     const st = new Date(t.meeting.start), en = t.meeting.end ? new Date(t.meeting.end) : null, past = (en || st) < now, dn = t.steps.filter(x => x.done).length;
     const time = t.meeting.allDay ? 'All day' : fmtTime(`${p2(st.getHours())}:${p2(st.getMinutes())}`) + (en ? ' – ' + fmtTime(`${p2(en.getHours())}:${p2(en.getMinutes())}`) : '');
     return `<div class="mrow k${kindOf(t)} ${past ? 'past' : ''}"><button class="mmain" data-open="${t.id}"><span class="mtime">${esc(time)} <span class="mcd" data-cds="${esc(t.meeting.start)}" data-cde="${esc(t.meeting.end || '')}">${esc(meetCD(t.meeting.start, t.meeting.end))}</span></span><span class="mtt">${esc(t.title)}</span>
-      <span class="hint">${t.meeting.where ? '📍 ' + esc(t.meeting.where) + ' · ' : ''}${t.meeting.attendees && t.meeting.attendees.length ? '👥 ' + t.meeting.attendees.length + ' · ' : ''}${t.steps.length ? (dn === t.steps.length ? '✓ prepped' : 'prep ' + dn + '/' + t.steps.length) : 'no prep yet'}</span></button>
+      <span class="hint">${t.meeting.where ? '📍 ' + esc(whereTxt(t.meeting.where)) + ' · ' : ''}${t.meeting.attendees && t.meeting.attendees.length ? '👥 ' + t.meeting.attendees.length + ' · ' : ''}${t.steps.length ? (dn === t.steps.length ? '✓ prepped' : 'prep ' + dn + '/' + t.steps.length) : 'no prep yet'}</span></button>
       ${t.meeting.link && !past ? `<a class="btn sm pri" href="${esc(t.meeting.link)}" target="_blank" rel="noopener">Join</a>` : ''}</div>`;
   };
   return `<h2 class="vt">Meetings</h2>
@@ -409,7 +409,7 @@ function arcRow(r) {
     (r.tags || []).length ? `<div class="hint">${r.tags.map(x => '#' + esc(x)).join(' ')}</div>` : '',
     (r.links || []).length ? `<div class="lkrow">${linkChips(r)}</div>` : '',
     `<div class="hint">${[r.due ? 'Due ' + esc(fmtDay(r.due)) + (r.time ? ' ' + esc(fmtTime(r.time)) : '') : '', 'Completed ' + dt(r.doneAt), r.created ? 'Created ' + dt(r.created) : '', 'Archived ' + dt(r.arch)].filter(Boolean).join(' · ')}</div>`,
-    m && m.start ? `<div class="hint">📅 ${esc(fmtDT(new Date(m.start)))}${m.end ? ' – ' + esc(fmtTime(ymdTime(new Date(m.end)))) : ''}${m.where ? ' · ' + esc(m.where) : ''}${(m.attendees || []).length ? ' · ' + m.attendees.length + ' people' : ''}${m.cal ? ` · <a href="${esc(m.cal)}" target="_blank" rel="noopener">Open in Google Calendar ↗</a>` : ''}</div>` : ''].join('');
+    m && m.start ? `<div class="hint">📅 ${esc(fmtDT(new Date(m.start)))}${m.end ? ' – ' + esc(fmtTime(ymdTime(new Date(m.end)))) : ''}${m.where ? ' · ' + esc(whereTxt(m.where)) : ''}${(m.attendees || []).length ? ' · ' + m.attendees.length + ' people' : ''}${m.cal ? ` · <a href="${esc(m.cal)}" target="_blank" rel="noopener">Open in Google Calendar ↗</a>` : ''}</div>` : ''].join('');
   return `<details class="arow k${r.lk === 'p' ? 'p' : 'w'}"><summary><span class="atitle">${esc(r.title || '(no title)')}</span><span class="ameta">${esc(r.ln || '')} · ${dt(r.doneAt)}</span><span class="abk ${r.bk ? 'ok' : ''}" title="${r.bk ? 'Backed up to Google Drive ' + dt(r.bk) : 'Not backed up to Google Drive yet'}">${r.bk ? '☁✓' : '☁…'}</span></summary><div class="abody">${body}</div></details>`;
 }
 function arcResults() {
@@ -707,6 +707,8 @@ function schedCard(items) {
 }
 function setDue(id, d) { const x = byId(id); if (!x || x.ce) return; x.due = d; touch(x); commit(); toast('Scheduled ' + fmtDay(d)); }
 /* Dashboard meetings: collapsible per-day summary in Coming up, and a thin "later today" ticker under Next meeting (meetings only) */
+/* a meeting "location" that is just a link (Teams / Zoom join URL) is shown as a short label so it can't overflow the card */
+const whereTxt = w => { w = String(w || ''); if (!/^https?:\/\//i.test(w.trim())) return w; try { const h = new URL(w.trim()).hostname.replace(/^www\./, ''); return /teams\.microsoft|teams\.live/.test(h) ? 'Microsoft Teams link' : /zoom\./.test(h) ? 'Zoom link' : /meet\.google/.test(h) ? 'Google Meet link' : 'Online meeting (' + h + ')'; } catch (e) { return 'Online meeting'; } };
 let mtgOpen = new Set(), tkIdx = 0, tkPause = 0;
 const mtgTime = t => { const st = new Date(t.meeting.start); return t.meeting.allDay ? 'All day' : fmtTime(`${p2(st.getHours())}:${p2(st.getMinutes())}`); };
 const upMeetings = () => live().filter(t => !t.done && t.meeting && t.meeting.start).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
@@ -734,7 +736,7 @@ function viewDash() {
   if (nm) {
     const st = new Date(nm.meeting.start), done = nm.steps.filter(s => s.done).length;
     nextCard = `<div class="card next"><h3 data-go="meetings" style="cursor:pointer">Next meeting <span data-cds="${esc(nm.meeting.start)}" data-cde="${esc(nm.meeting.end || '')}">${meetCD(nm.meeting.start, nm.meeting.end)}</span></h3><div class="big" data-go="meetings" style="cursor:pointer">${esc(nm.title)}</div>
-      <div class="meta"><span>${fmtDT(st)}</span>${nm.meeting.where ? `<span>📍 ${esc(nm.meeting.where)}</span>` : ''}${nm.meeting.attendees?.length ? `<span>👥 ${nm.meeting.attendees.length}</span>` : ''}</div>
+      <div class="meta"><span>${fmtDT(st)}</span>${nm.meeting.where ? `<span>📍 ${esc(whereTxt(nm.meeting.where))}</span>` : ''}${nm.meeting.attendees?.length ? `<span>👥 ${nm.meeting.attendees.length}</span>` : ''}</div>
       <div class="row" style="margin-top:10px">${nm.meeting.link ? `<a class="btn pri" href="${esc(nm.meeting.link)}" target="_blank" rel="noopener">Join</a>` : ''}<button class="btn" data-go="meetings">All meetings this week</button><button class="btn" data-open="${nm.id}">Open prep brief</button>
       <span class="hint">${nm.steps.length ? `Prep ${done}/${nm.steps.length}` : 'No prep checklist yet'}</span></div></div>`;
     const tk = tkHTML(nm); if (tk) nextCard = nextCard.replace(/<\/div><\/div>$/, `</div><div class="tkr" id="tkr">${tk}</div></div>`);
