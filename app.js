@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.14-h'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.14-i'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -240,6 +240,7 @@ const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.time ||
 
 function renderView() {
   const [r, arg] = route(), td = todayStr(), view = $('#view'), open = live().filter(t => !t.done && !t.ce);
+  if (r !== 'dash') evShow.clear();
   let h = '';
   if (r === 'search') {
     if ($('#sq')) { const sq = $('#sq'); if (sq.value !== q) sq.value = q; $('#sres').innerHTML = resultsHTML(); return; } // keep the input (and keyboard) alive on re-render
@@ -277,10 +278,12 @@ function renderView() {
 }
 
 /* ---------- meetings this week ---------- */
+let meetTab = 'm'; // Meetings page tab: m = meetings, e = events, a = all
 let meetOff = 0; // 0 = this week, 1 = next week, -1 = last week
 function viewMeetings() {
   const today = P.sod(new Date()), s = P.addDays(today, -((today.getDay() + 6) % 7) + 7 * meetOff), e = P.addDays(s, 7), now = new Date();
-  const ms = live().filter(t => t.meeting && +new Date(t.meeting.start) >= +s && +new Date(t.meeting.start) < +e).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
+  const wkAll = live().filter(t => t.meeting && +new Date(t.meeting.start) >= +s && +new Date(t.meeting.start) < +e), nE = wkAll.filter(isEv).length, nM = wkAll.length - nE;
+  const ms = wkAll.filter(t => meetTab === 'a' || (meetTab === 'e') === isEv(t)).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
   const days = [...new Set(ms.map(t => ymd(new Date(t.meeting.start))))];
   const lbl = `${dlabel(s, { month: 'short', day: 'numeric' })} – ${dlabel(P.addDays(e, -1), { month: 'short', day: 'numeric', year: 'numeric' })}`;
   const row = t => {
@@ -290,9 +293,10 @@ function viewMeetings() {
       <span class="hint">${t.meeting.where ? '📍 ' + esc(whereTxt(t.meeting.where)) + ' · ' : ''}${t.meeting.attendees && t.meeting.attendees.length ? '👥 ' + t.meeting.attendees.length + ' · ' : ''}${t.steps.length ? (dn === t.steps.length ? '✓ prepped' : 'prep ' + dn + '/' + t.steps.length) : 'no prep yet'}</span></button>
       ${t.meeting.link && !past ? `<a class="btn sm pri" href="${esc(t.meeting.link)}" target="_blank" rel="noopener">Join</a>` : ''}</div>`;
   };
-  return `<h2 class="vt">Meetings</h2>
+  const noun = meetTab === 'e' ? 'event' : meetTab === 'a' ? 'item' : 'meeting', tabs = `<div class="mtabs">${[['m', 'Meetings', nM], ['e', 'Events', nE], ['a', 'All', nM + nE]].map(([k, n, c]) => `<button class="btn sm ${meetTab === k ? 'pri' : ''}" data-act="mtab" data-id="${k}">${n} <span class="hint">${c}</span></button>`).join('')}</div>`;
+  return `<h2 class="vt">Meetings</h2>${tabs}
   <div class="repnav"><button class="btn sm" data-act="mprev" aria-label="Previous week">‹ Prev</button><b>${esc(lbl)}</b><button class="btn sm" data-act="mnext">Next ›</button>${meetOff !== 0 ? '<button class="btn sm" data-act="mthis">This week</button>' : ''}</div>
-  <p class="hint" style="margin:8px 0">${ms.length} meeting${ms.length === 1 ? '' : 's'} ${meetOff === 0 ? 'this week' : meetOff === 1 ? 'next week' : meetOff === -1 ? 'last week' : 'that week'}. Tap one for its prep brief.</p>
+  <p class="hint" style="margin:8px 0">${ms.length} ${noun}${ms.length === 1 ? '' : 's'} ${meetOff === 0 ? 'this week' : meetOff === 1 ? 'next week' : meetOff === -1 ? 'last week' : 'that week'}. Tap one for its prep brief.</p>
   ${days.map(dk => { const dd = ms.filter(t => ymd(new Date(t.meeting.start)) === dk); return `<div class="grp ${dk === todayStr() ? 'td' : ''}">${fmtDay(dk)} · ${dd.length}</div><div class="card">${dd.map(row).join('')}</div>`; }).join('') || '<div class="empty">No meetings this week. Use the ✉ button to add one from an Outlook invite.</div>'}`;
 }
 
@@ -446,7 +450,7 @@ function viewArchive() {
 document.addEventListener('input', e => { if (e.target.id === 'arcq') { arcQ = e.target.value; arcMax = 100; const r = $('#arcres'); if (r) r.innerHTML = arcTab === 'reports' ? repResults() : arcResults(); } });
 
 /* ---------- availability (busy / free, no event titles) ---------- */
-const AV_DEF = { tz: '', from: '08:00', to: '17:00', wknd: false, buf: 0, min: 30, allday: false, tasks: true, tmins: 30, skip: [], v: 2 };
+const AV_DEF = { tz: '', from: '08:00', to: '17:00', wknd: false, buf: 0, min: 30, allday: false, tasks: true, tmins: 30, skip: [], pev: true, v: 2 };
 const AV_TZ = [['America/New_York', 'Eastern'], ['America/Chicago', 'Central'], ['America/Denver', 'Mountain'], ['America/Los_Angeles', 'Pacific']];
 const devTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } };
 const tzOff = (tz, d) => { try { const p = {}; new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(d).forEach(x => { p[x.type] = +x.value; }); return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(d.getTime() / 1000) * 1000) / 60000); } catch (e) { return -d.getTimezoneOffset(); } };
@@ -468,6 +472,7 @@ function avData(off) {
     if (cfg.skip.includes(t.list)) return;
     if (m && m.start) {
       if (m.rs === 'declined' || m.fr) return;
+      if (cfg.pev === false && kindOf(t) === 'p') return;
       if (m.allDay && !cfg.allday) return;
       const a = new Date(m.start).getTime(), b = m.end ? new Date(m.end).getTime() : a + 30 * 60000;
       if (!isNaN(a)) src.push({ a, b: Math.max(b, a + 5 * 60000), k: m.rs === 'tentative' ? 't' : 'b', id: t.id });
@@ -544,6 +549,7 @@ function viewAvail() {
     </div>
     <label class="avck"><input type="checkbox" data-av="wknd" ${c.wknd ? 'checked' : ''}> Include Saturday and Sunday</label>
     <label class="avck"><input type="checkbox" data-av="allday" ${c.allday ? 'checked' : ''}> All-day events block the whole day (off by default, so birthdays and holidays are ignored)</label>
+    <label class="avck"><input type="checkbox" data-av="pev" ${c.pev !== false ? 'checked' : ''}> Count personal calendar events as busy</label>
     <label class="avck"><input type="checkbox" data-av="tasks" ${c.tasks ? 'checked' : ''}> Count my scheduled tasks (open tasks with a date and time) as busy, for <select data-av="tmins">${[[15, '15 min'], [30, '30 min'], [60, '1 hour'], [90, '90 min']].map(([a, b]) => `<option value="${a}" ${a === c.tmins ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
     <p class="hint" style="margin:10px 0 4px">Lists and calendars that count as busy. Declined events and events marked “show as free” are always ignored.</p>
     ${mlists.length ? mlists.map(l => `<label class="avck"><input type="checkbox" data-av="list" data-id="${l.id}" ${c.skip.includes(l.id) ? '' : 'checked'}> <span class="dot" style="background:${lcol(l)};display:inline-block;width:9px;height:9px;border-radius:50%"></span> ${esc(l.name)}</label>`).join('') : '<p class="hint">No calendar items yet.</p>'}
@@ -716,10 +722,26 @@ function setDue(id, d) { const x = byId(id); if (!x || x.ce) return; x.due = d; 
 const whereTxt = w => { w = String(w || ''); if (!/^https?:\/\//i.test(w.trim())) return w; try { const h = new URL(w.trim()).hostname.replace(/^www\./, ''); return /teams\.microsoft|teams\.live/.test(h) ? 'Microsoft Teams link' : /zoom\./.test(h) ? 'Zoom link' : /meet\.google/.test(h) ? 'Google Meet link' : 'Online meeting (' + h + ')'; } catch (e) { return 'Online meeting'; } };
 let mtgOpen = new Set(), tkIdx = 0, tkPause = 0;
 const mtgTime = t => { const st = new Date(t.meeting.start); return t.meeting.allDay ? 'All day' : fmtTime(`${p2(st.getHours())}:${p2(st.getMinutes())}`); };
-const upMeetings = () => live().filter(t => !t.done && t.meeting && t.meeting.start).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
+const isEv = t => !!(t.meeting && kindOf(t) === 'p'); // events come from personal calendars; meetings from work ones
+let evShow = new Set(); // dashboard event details revealed this visit only
+const hideEv = () => db.prefs.hideEv !== false;
+const upMeetings = (ev) => live().filter(t => !t.done && t.meeting && t.meeting.start && isEv(t) === !!ev).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
 function mtgDayHTML(day, ms) {
   const open = mtgOpen.has(day), first = ms[0];
   return `<div class="mtgd"><button class="mtgs ${open ? 'on' : ''}" data-act="mtgtog" data-id="${day}" aria-expanded="${open}"><span>📅 ${ms.length} meeting${ms.length === 1 ? '' : 's'} · ${first.meeting.allDay ? 'all day' : 'first ' + esc(mtgTime(first))}</span><span class="mtgc">${open ? '⌃' : '⌄'}</span></button>${open ? ms.map(t => `<div class="mtgi"><i class="kd k${kindOf(t)}"></i><span class="hint mtgt">${esc(mtgTime(t))}</span><a class="mtgn" href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${esc(t.title)}</a></div>`).join('') : ''}</div>`;
+}
+function evDayHTML(day, es) {
+  const hide = hideEv(), key = hide ? day : 'ev' + day, first = es[0];
+  const sum = `🎟 ${es.length} event${es.length === 1 ? '' : 's'} · ${first.meeting.allDay ? 'all day' : 'first ' + esc(mtgTime(first))}`;
+  const list = () => es.map(t => `<div class="mtgi"><i class="kd kp"></i><span class="hint mtgt">${esc(mtgTime(t))}</span><a class="mtgn" href="#" data-open="${t.id}">${esc(t.title)}</a></div>`).join('');
+  if (hide) { const on = evShow.has(key); return `<div class="mtgd evd"><div class="mtgs evs ${on ? 'on' : ''}"><span>${sum}</span><button class="evb" data-act="evtog" data-id="${key}" aria-label="${on ? 'Hide event details' : 'Show event details'}" title="${on ? 'Hide' : 'Show'} details">${on ? '🙈' : '👁'}</button></div>${on ? list() : ''}</div>`; }
+  const open = mtgOpen.has(key);
+  return `<div class="mtgd evd"><button class="mtgs evs ${open ? 'on' : ''}" data-act="mtgtog" data-id="${key}" aria-expanded="${open}"><span>${sum}</span><span class="mtgc">${open ? '⌃' : '⌄'}</span></button>${open ? list() : ''}</div>`;
+}
+function evNext() { const td = todayStr(), now = new Date(); return upMeetings(true).find(t => ymd(new Date(t.meeting.start)) === td && new Date(t.meeting.end || t.meeting.start) >= now); }
+function evStrip(t) {
+  const hide = hideEv(), on = !hide || evShow.has('next'), mins = (new Date(t.meeting.start) - Date.now()) / 60000, cls = t.meeting.allDay ? '' : mins <= 30 ? 'hot' : mins <= 180 ? 'warm' : '';
+  return `<div class="evn ${cls}" id="evn"><span class="evl">Next event</span><span class="evt">${esc(mtgTime(t))}</span>${on ? `<a class="evtt" href="#" data-open="${t.id}">${esc(t.title)}</a>` : '<span class="evtt">Personal event</span>'}<span class="hint evc" data-cds="${esc(t.meeting.start)}" data-cde="${esc(t.meeting.end || '')}">${meetCD(t.meeting.start, t.meeting.end)}</span>${hide ? `<button class="evb" data-act="evtog" data-id="next" aria-label="${on ? 'Hide event details' : 'Show event details'}">${on ? '🙈' : '👁'}</button>` : ''}</div>`;
 }
 function tkItems(nm) { const td = todayStr(), now = new Date(); return upMeetings().filter(t => t !== nm && ymd(new Date(t.meeting.start)) === td && new Date(t.meeting.end || t.meeting.start) >= now); }
 function tkHTML(nm) {
@@ -734,7 +756,7 @@ function viewDash() {
   const wk = open.filter(t => t.due > td && t.due <= addDaysStr(td, 7)).sort(byDue);
   const wd = now.getDay(), rw = reportData(wd === 6 || wd === 0 ? 1 : 0), doneWeek = rw.tasks.length; // same week as the Weekly report (Sat–Fri; on a weekend it's already the next week's count)
   const hr = now.getHours(), greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
-  const meetings = live().filter(t => !t.done && t.meeting && dueDT(t) && new Date(t.meeting.end || t.meeting.start) >= now).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
+  const meetings = live().filter(t => !t.done && t.meeting && !isEv(t) && dueDT(t) && new Date(t.meeting.end || t.meeting.start) >= now).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
   const nm = meetings[0];
   const unsched = undated();
   let nextCard = '';
@@ -746,11 +768,17 @@ function viewDash() {
       <span class="hint">${nm.steps.length ? `Prep ${done}/${nm.steps.length}` : 'No prep checklist yet'}</span></div></div>`;
     const tk = tkHTML(nm); if (tk) nextCard = nextCard.replace(/<\/div><\/div>$/, `</div><div class="tkr" id="tkr">${tk}</div></div>`);
   }
+  const en = evNext();
+  if (en) {
+    if (nextCard) nextCard = nextCard.replace(/<\/div>$/, evStrip(en) + '</div>');
+    else nextCard = `<div class="card next evonly"><h3>Next event</h3>${evStrip(en)}</div>`;
+  }
   const starred = open.filter(t => t.star).sort(byDue);
   const focus = [...overdue, ...open.filter(t => t.due === td || (t.myDay && t.due !== td && !(t.due && t.due < td))).sort(byDue)].slice(0, 8);
-  const days = {}, mdays = {}; wk.filter(t => !t.meeting).forEach(t => (days[t.due] = days[t.due] || []).push(t));
+  const days = {}, mdays = {}, edays = {}; wk.filter(t => !t.meeting).forEach(t => (days[t.due] = days[t.due] || []).push(t));
   upMeetings().forEach(t => { const d = ymd(new Date(t.meeting.start)); if (d > td && d <= addDaysStr(td, 7)) (mdays[d] = mdays[d] || []).push(t); });
-  const upcoming = [...new Set([...Object.keys(days), ...Object.keys(mdays)])].sort().map(d => `<div class="day"><b>${fmtDay(d)}</b><div>${mdays[d] ? mtgDayHTML(d, mdays[d]) : ''}${(days[d] || []).map(t => `<div><i class="kd k${kindOf(t)}"></i><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${t.meeting ? '📅 ' : ''}${esc(t.title)}</a> <span class="hint">${fmtTime(t.time)}</span></div>`).join('')}</div></div>`).join('');
+  upMeetings(true).forEach(t => { const d = ymd(new Date(t.meeting.start)); if (d > td && d <= addDaysStr(td, 7)) (edays[d] = edays[d] || []).push(t); });
+  const upcoming = [...new Set([...Object.keys(days), ...Object.keys(mdays), ...Object.keys(edays)])].sort().map(d => `<div class="day"><b>${fmtDay(d)}</b><div>${mdays[d] ? mtgDayHTML(d, mdays[d]) : ''}${edays[d] ? evDayHTML(d, edays[d]) : ''}${(days[d] || []).map(t => `<div><i class="kd k${kindOf(t)}"></i><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${t.meeting ? '📅 ' : ''}${esc(t.title)}</a> <span class="hint">${fmtTime(t.time)}</span></div>`).join('')}</div></div>`).join('');
   const hist = []; for (let i = 13; i >= 0; i--) { const a = new Date(); a.setHours(0, 0, 0, 0); a.setDate(a.getDate() - i); const s = +a, e = s + DAY; hist.push([a, live().filter(t => t.done && t.doneAt >= s && t.doneAt < e).length]); }
   const mx = Math.max(1, ...hist.map(x => x[1]));
   return `<h2 class="vt">${greet}, ${esc(userName())}</h2><p class="sub">${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${overdue.length ? ` · <b style="color:var(--bad)">${overdue.length} overdue</b>` : ''}</p>
@@ -1084,7 +1112,7 @@ function appearanceCard() {
     <div class="grp" style="margin-top:0">Style <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· syncs to all your devices</span></div>
     <div class="stylegrid">${Object.keys(STYLES).map(id => `<button class="stylebtn ${id === cur ? 'on' : ''}" data-act="setstyle" data-id="${id}" aria-pressed="${id === cur}">${sw(id)}<b>${STYLES[id][0]}${id === cur ? ' ✓' : ''}</b><span class="d">${STYLES[id][1]}</span></button>`).join('')}</div>
     <div class="grp">Work and personal colours <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· syncs to all your devices</span></div>
-    <div class="kset"><label><input type="color" id="k-work" value="${kindColor('w')}"><span>Work</span></label><label><input type="color" id="k-pers" value="${kindColor('p')}"><span>Personal</span></label><button class="btn sm" data-act="kreset">Reset</button></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-shade" ${shadeOn() ? 'checked' : ''}> Use shades of these colours for each list’s dot</label></div>
+    <div class="kset"><label><input type="color" id="k-work" value="${kindColor('w')}"><span>Work</span></label><label><input type="color" id="k-pers" value="${kindColor('p')}"><span>Personal</span></label><button class="btn sm" data-act="kreset">Reset</button></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-shade" ${shadeOn() ? 'checked' : ''}> Use shades of these colours for each list’s dot</label></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-hideev" ${hideEv() ? 'checked' : ''}> Hide personal event details on the dashboard</label></div>
     <p class="hint">The stripe on the left of every task. A task is Work when its list is included in the Weekly report and Personal when that box is unticked (set per list).</p>
     <div class="grp">Light or dark <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· this device only</span></div>
     <div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="${th === k ? 'on' : ''}" data-act="setmode" data-id="${k}">${n}</button>`).join('')}</div>
@@ -1144,6 +1172,7 @@ function viewSettings() {
 }
 function settingsChange(e) {
   const id = e.target.id;
+  if (id === 'k-hideev') { db.prefs.hideEv = e.target.checked; db.prefs.updated = Date.now(); evShow.clear(); persist(); scheduleSync(); render(); return; }
   if (id === 'k-shade') { db.prefs.shades = e.target.checked; db.prefs.updated = Date.now(); persist(); scheduleSync(); render(); return; }
   if (id === 'k-work' || id === 'k-pers') { if (!HEX.test(e.target.value)) return; db.prefs[id === 'k-work' ? 'workColor' : 'persColor'] = e.target.value; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); toast((id === 'k-work' ? 'Work' : 'Personal') + ' colour saved'); return; }
   if (id === 'l-rep') { const l = db.lists.find(x => x.id === e.target.dataset.id); if (l) { l.noReport = !e.target.checked; l.updated = Date.now(); commit(); toast(l.noReport ? 'Hidden from the Weekly report' : 'Included in the Weekly report'); } return; }
@@ -1666,10 +1695,11 @@ document.addEventListener('click', e => {
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); if (go.dataset.go === 'settings') { if (t.closest('.sync')) setSection('sync', true); else setOpen = false; } navTo(go.dataset.go); return; }
   if (t.closest('a.lk')) { e.stopPropagation(); return; } // links to Keep / email open in a new tab without opening the task
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
-  const ar = t.closest('[data-act=archiveDone],[data-act=arcsync],[data-act=arcmore],[data-act=arctab],[data-act=arccopy],[data-act=mtgtog],[data-act=tkprev],[data-act=tknext]');
+  const ar = t.closest('[data-act=archiveDone],[data-act=arcsync],[data-act=arcmore],[data-act=arctab],[data-act=arccopy],[data-act=mtgtog],[data-act=evtog],[data-act=tkprev],[data-act=tknext]');
   if (ar) { const a = ar.dataset.act;
     if (a === 'arcmore') { arcMax += 100; renderView(); }
     else if (a === 'arctab') { arcTab = ar.dataset.id; renderView(); }
+    else if (a === 'evtog') { const k = ar.dataset.id; evShow.has(k) ? evShow.delete(k) : evShow.add(k); renderView(); }
     else if (a === 'mtgtog') { const k = ar.dataset.id; mtgOpen.has(k) ? mtgOpen.delete(k) : mtgOpen.add(k); renderView(); }
     else if (a === 'tkprev' || a === 'tknext') { tkIdx += a === 'tknext' ? 1 : -1; tkPause = Date.now() + 15000; tkRefresh(); }
     else if (a === 'arccopy') { const r = repCache.find(x => x.id === ar.dataset.id); if (r) navigator.clipboard.writeText(r.text).then(() => toast('Report copied'), () => toast('Copy was blocked — select the text and copy it')); }
@@ -1700,6 +1730,7 @@ function doAct(a, id) {
     live().filter(t => t.list === l.id).forEach(t => { t.deleted = true; touch(t); }); l.deleted = true; l.updated = Date.now(); commit(); navTo('dash');
   } else if (a === 'clearDone') { if (!confirm('Delete all completed tasks?')) return; live().filter(t => t.done).forEach(t => { t.deleted = true; touch(t); }); commit(); }
   else if (a === 'gconnect') { settings.clientId = ($('#s-client')?.value || settings.clientId).trim(); saveSettings(); syncNow(true); }
+  else if (a === 'mtab') { meetTab = id; renderView(); }
   else if (a === 'mprev') { meetOff--; renderView(); } else if (a === 'mnext') { meetOff++; renderView(); } else if (a === 'mthis') { meetOff = 0; renderView(); }
   else if (a === 'kreset') { db.prefs.workColor = DEF_PREFS.workColor; db.prefs.persColor = DEF_PREFS.persColor; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); renderView(); toast('Colours reset'); }
   else if (a === 'setstyle') { if (!STYLES[id]) return; db.prefs.style = id; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); renderView(); renderNav(); toast('Style: ' + STYLES[id][0]); }
