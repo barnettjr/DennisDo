@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.14-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.14-b'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -712,7 +712,7 @@ const mtgTime = t => { const st = new Date(t.meeting.start); return t.meeting.al
 const upMeetings = () => live().filter(t => !t.done && t.meeting && t.meeting.start).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
 function mtgDayHTML(day, ms) {
   const open = mtgOpen.has(day), first = ms[0];
-  return `<div class="mtgd"><button class="mtgs ${open ? 'on' : ''}" data-act="mtgtog" data-id="${day}" aria-expanded="${open}"><span>📅 ${ms.length} meeting${ms.length === 1 ? '' : 's'} · ${first.meeting.allDay ? 'all day' : 'first ' + esc(mtgTime(first))}</span><span class="mtgc">${open ? '⌃' : '⌄'}</span></button>${open ? ms.map(t => `<div class="mtgi"><i class="kd k${kindOf(t)}"></i><span class="hint mtgt">${esc(mtgTime(t))}</span><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${esc(t.title)}</a></div>`).join('') : ''}</div>`;
+  return `<div class="mtgd"><button class="mtgs ${open ? 'on' : ''}" data-act="mtgtog" data-id="${day}" aria-expanded="${open}"><span>📅 ${ms.length} meeting${ms.length === 1 ? '' : 's'} · ${first.meeting.allDay ? 'all day' : 'first ' + esc(mtgTime(first))}</span><span class="mtgc">${open ? '⌃' : '⌄'}</span></button>${open ? ms.map(t => `<div class="mtgi"><i class="kd k${kindOf(t)}"></i><span class="hint mtgt">${esc(mtgTime(t))}</span><a class="mtgn" href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${esc(t.title)}</a></div>`).join('') : ''}</div>`;
 }
 function tkItems(nm) { const td = todayStr(), now = new Date(); return upMeetings().filter(t => t !== nm && ymd(new Date(t.meeting.start)) === td && new Date(t.meeting.end || t.meeting.start) >= now); }
 function tkHTML(nm) {
@@ -737,7 +737,7 @@ function viewDash() {
       <div class="meta"><span>${fmtDT(st)}</span>${nm.meeting.where ? `<span>📍 ${esc(nm.meeting.where)}</span>` : ''}${nm.meeting.attendees?.length ? `<span>👥 ${nm.meeting.attendees.length}</span>` : ''}</div>
       <div class="row" style="margin-top:10px">${nm.meeting.link ? `<a class="btn pri" href="${esc(nm.meeting.link)}" target="_blank" rel="noopener">Join</a>` : ''}<button class="btn" data-go="meetings">All meetings this week</button><button class="btn" data-open="${nm.id}">Open prep brief</button>
       <span class="hint">${nm.steps.length ? `Prep ${done}/${nm.steps.length}` : 'No prep checklist yet'}</span></div></div>`;
-    const tk = tkHTML(nm); if (tk) nextCard = `<div class="nextwrap">${nextCard}<div class="tkr" id="tkr">${tk}</div></div>`;
+    const tk = tkHTML(nm); if (tk) nextCard = nextCard.replace(/<\/div><\/div>$/, `</div><div class="tkr" id="tkr">${tk}</div></div>`);
   }
   const starred = open.filter(t => t.star).sort(byDue);
   const focus = [...overdue, ...open.filter(t => t.due === td || (t.myDay && t.due !== td && !(t.due && t.due < td))).sort(byDue)].slice(0, 8);
