@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.14-d'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.14-e'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -529,10 +529,10 @@ function viewAvail() {
   <div class="repnav noprint"><button class="btn sm" data-act="avprev" aria-label="Previous week" ${avOff <= minOff ? 'disabled' : ''}>‹ Prev</button><b>${esc(d.range)}</b><button class="btn sm" data-act="avnext" aria-label="Next week">Next ›</button>${avOff > minOff ? '<button class="btn sm" data-act="avthis">' + (minOff ? 'Next week' : 'This week') + '</button>' : ''}<span class="avtz"><label class="hint" for="avtz">Show in</label><select id="avtz" data-av="tz">${AV_TZ.concat(AV_TZ.some(z => z[0] === devTz()) ? [] : [[devTz(), 'This device']]).map(([v, n]) => `<option value="${v}" ${v === d.tz ? 'selected' : ''}>${n}${n === 'This device' ? ' (' + esc(v) + ')' : ' time'}</option>`).join('')}</select></span></div>
   <p class="hint" style="margin:6px 0 10px">Only times are shown or copied, never event titles, people or places. Based on ${d.n} calendar item${d.n === 1 ? '' : 's'} DennisDo knows about this week. Microsoft 365 meetings appear only if you shared, pasted or forwarded them in.</p>
   ${noData ? '<p class="hint warn">No calendar items found yet. Turn on calendar import in Settings → Cloud sync, or this page will show you as free all week.</p>' : ''}${far ? '<p class="hint warn">Calendar sync only reaches about 60 days ahead, so this week may look emptier than it is.</p>' : ''}
+  <div class="card noprint" style="margin:0 0 12px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><b>Copy</b><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn pri sm" data-act="avcopy" data-id="free">Copy as text</button><button class="btn sm" data-act="avcopy" data-id="table">Copy as table</button><button class="btn sm" data-act="avcopy" data-id="busy">Copy busy times instead</button></div></div>
+  <pre class="avtxt">${esc(avText(d, 'free'))}</pre></div>
   <div class="card avcard"><div class="avwrap" style="grid-template-columns:44px repeat(${d.days.length},minmax(0,1fr))"><div></div>${d.days.map(x => `<div class="avh">${x.label.replace(' ', '<br>')}</div>`).join('')}<div class="avtm" style="height:${H}px">${hrs.join('')}</div>${d.days.map(col).join('')}</div>
   <div class="avlg"><span><i class="avf"></i>Free</span><span><i class="avb"></i>Busy</span><span><i class="avt"></i>Tentative (counts as busy)</span><span><i class="avo"></i>Outside working hours</span>${noff ? '<span><i class="avn"></i>Not offered (buffer or too short)</span>' : ''}${d.days.some(x => x.past || x.cut) ? '<span><i class="avp"></i>Already passed</span>' : ''}</div></div>
-  <div class="card noprint" style="margin:12px 0"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><b>Copy</b><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn pri sm" data-act="avcopy" data-id="free">Copy as text</button><button class="btn sm" data-act="avcopy" data-id="table">Copy as table</button><button class="btn sm" data-act="avcopy" data-id="busy">Copy busy times instead</button></div></div>
-  <pre class="avtxt">${esc(avText(d, 'free'))}</pre></div>
   <details class="card avopt noprint" id="avopt" ${avOptOpen ? 'open' : ''}><summary><b>Options</b> <span class="hint">· ${esc(c.from)}–${esc(c.to)}${c.wknd ? ' · weekends' : ''}</span></summary>
     <div class="avgrid">
       <label class="avl">Working hours from (your time zone)<input type="time" data-av="from" value="${esc(c.from)}"></label><label class="avl">to<input type="time" data-av="to" value="${esc(c.to)}"></label>
