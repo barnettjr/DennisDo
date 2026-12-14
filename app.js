@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.14-i'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.14-j'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -37,6 +37,25 @@ function taskLinks(t) {
 }
 const linksHTML = ls => ls.map(l => `<div class="lrow"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}"><b>${esc(l.src === 'join' ? 'Join · ' + l.label : l.label)}</b><span>${esc(shortUrl(l.url, 70))}</span></a><button class="btn sm" data-copy="${esc(l.url)}" title="Copy link">Copy</button></div>`).join('');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* line icons (inline SVG, take the surrounding text colour) */
+const ICP = {
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  calev: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M12 16h.01" stroke-width="3"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  pin: '<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
+  note: '<path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M15 3v6h6"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  star: '<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12"/><circle cx="12" cy="12" r="3"/>',
+  eyeoff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="M2 2l20 20"/>'
+};
+const IC = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICP[n]}</svg>`;
 const uid = () => { const a = new Uint8Array(6); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2, '0')).join(''); };
 const p2 = n => String(n).padStart(2, '0');
 const ymd = P.ymd;
@@ -225,15 +244,15 @@ function render() { applyTheme(); renderNav(); renderView(); renderSync(); if (o
 function taskRow(t, opts = {}) {
   const td = todayStr(), l = listById(t.list), od = t.due && t.due < td && !t.done;
   const steps = t.steps.length ? `<span>☑ ${t.steps.filter(s => s.done).length}/${t.steps.length}</span>` : '';
-  const due = t.due ? `<span class="${od ? 'od' : t.due === td ? 'td' : ''}">${t.meeting ? '📅 ' : ''}${fmtDay(t.due)}${t.time ? ' · ' + fmtTime(t.time) : ''}</span>` : '';
+  const due = t.due ? `<span class="${od ? 'od' : t.due === td ? 'td' : ''}">${t.meeting ? IC(isEv(t) ? 'calev' : 'users') + ' ' : ''}${fmtDay(t.due)}${t.time ? ' · ' + fmtTime(t.time) : ''}</span>` : '';
   return `<div class="t k${kindOf(t)} ${t.done ? 'done' : ''} p${t.priority}" data-open="${t.id}">
     <button class="ck" data-done="${t.id}" aria-label="Complete">✓</button>
     <div class="tb"><div class="ti">${opts.hl ? hl(t.title, opts.hl) : esc(t.title)}</div>${opts.snip ? `<div class="snip">${opts.snip}</div>` : ''}
-      <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : ''}${steps}${t.myDay && !opts.noDay ? '<span>☀ My Day</span>' : ''}${opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : ''}${t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? '<span>🔔</span>' : ''}${linkChips(t)}</div></div>
+      <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : ''}${steps}${t.myDay && !opts.noDay ? '<span>' + IC('sun') + ' My Day</span>' : ''}${opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : ''}${t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? `<span>${IC('bell')}</span>` : ''}${linkChips(t)}</div></div>
     <button class="st ${t.star ? 'on' : ''}" data-star="${t.id}" aria-label="Important">${t.star ? '★' : '☆'}</button></div>`;
 }
 /* links Google attaches to a task (a Keep note, an email, a chat message…) — read-only, shown as chips */
-const lkInfo = l => { const ty = l.type || 'generic'; if (ty === 'keep_note') return ['📝', 'Keep note']; if (ty === 'email') return ['✉', 'Email']; if (ty === 'chat_message') return ['💬', 'Chat message']; let h = ''; try { h = new URL(l.u).hostname.replace(/^www\./, ''); } catch (e) {} return ['🔗', l.d || h || 'Link']; };
+const lkInfo = l => { const ty = l.type || 'generic'; if (ty === 'keep_note') return [IC('note'), 'Keep note']; if (ty === 'email') return [IC('mail'), 'Email']; if (ty === 'chat_message') return [IC('chat'), 'Chat message']; let h = ''; try { h = new URL(l.u).hostname.replace(/^www\./, ''); } catch (e) {} return [IC('link'), l.d || h || 'Link']; };
 const linkChips = (t, big) => (t.links || []).filter(l => l && /^https?:\/\//i.test(l.u)).map(l => { const [i, n] = lkInfo(l); return `<a class="lk ${big ? 'big' : ''}" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer" title="${esc(l.d || n)}">${i} ${big ? 'Open ' + esc(n) : esc(n)}</a>`; }).join('');
 const group = (title, arr, cls = '') => arr.length ? `<div class="grp ${cls}">${title} · ${arr.length}</div><div class="card tg">${arr.map(t => taskRow(t)).join('')}</div>` : '';
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.time || '').localeCompare(b.time || '') || b.priority - a.priority || a.created - b.created;
@@ -262,7 +281,7 @@ function renderView() {
     h = `<h2 class="vt">All tasks</h2>` + lists().map(l => group(`<span style="color:${lcol(l)}">●</span> ${esc(l.name)}`, open.filter(t => t.list === l.id).sort(byDue))).join('') + (open.length ? '' : '<div class="empty">No open tasks 🎉</div>');
   } else if (r === 'list') {
     const l = listById(arg), items = live().filter(t => t.list === l.id);
-    h = `<h2 class="vt" style="color:${lcol(l)}">${esc(l.name)}</h2><p class="sub">${l.cal ? `<span class="hint">📅 Google Calendar list${l.ro ? ' · read-only' : ''} — it can’t be renamed or deleted here. To stop showing it, untick it in Settings → Google Calendar.</span>` : `<button class="btn sm" data-act="renlist" data-id="${l.id}">Rename</button> <button class="btn sm danger" data-act="dellist" data-id="${l.id}">Delete list</button>`}</p><label class="hint" style="display:flex;gap:8px;align-items:center;margin:-4px 0 10px"><input type="checkbox" id="l-rep" data-id="${l.id}" ${l.noReport ? '' : 'checked'}> Include this list in the Weekly report (untick for personal lists)</label>` +
+    h = `<h2 class="vt" style="color:${lcol(l)}">${esc(l.name)}</h2><p class="sub">${l.cal ? `<span class="hint">${IC('cal')} Google Calendar list${l.ro ? ' · read-only' : ''} — it can’t be renamed or deleted here. To stop showing it, untick it in Settings → Google Calendar.</span>` : `<button class="btn sm" data-act="renlist" data-id="${l.id}">Rename</button> <button class="btn sm danger" data-act="dellist" data-id="${l.id}">Delete list</button>`}</p><label class="hint" style="display:flex;gap:8px;align-items:center;margin:-4px 0 10px"><input type="checkbox" id="l-rep" data-id="${l.id}" ${l.noReport ? '' : 'checked'}> Include this list in the Weekly report (untick for personal lists)</label>` +
       group('Open', items.filter(t => !t.done).sort(byDue)) + doneGroup(items.filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 30)) + (items.length ? '' : '<div class="empty">Empty list. Add a task above — it lands here when you add <code>#' + esc(l.name) + '</code>.</div>');
   } else if (r === 'done') {
     const items = live().filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 300), days = [];
@@ -290,7 +309,7 @@ function viewMeetings() {
     const st = new Date(t.meeting.start), en = t.meeting.end ? new Date(t.meeting.end) : null, past = (en || st) < now, dn = t.steps.filter(x => x.done).length;
     const time = t.meeting.allDay ? 'All day' : fmtTime(`${p2(st.getHours())}:${p2(st.getMinutes())}`) + (en ? ' – ' + fmtTime(`${p2(en.getHours())}:${p2(en.getMinutes())}`) : '');
     return `<div class="mrow k${kindOf(t)} ${past ? 'past' : ''}"><button class="mmain" data-open="${t.id}"><span class="mtime">${esc(time)} <span class="mcd" data-cds="${esc(t.meeting.start)}" data-cde="${esc(t.meeting.end || '')}">${esc(meetCD(t.meeting.start, t.meeting.end))}</span></span><span class="mtt">${esc(t.title)}</span>
-      <span class="hint">${t.meeting.where ? '📍 ' + esc(whereTxt(t.meeting.where)) + ' · ' : ''}${t.meeting.attendees && t.meeting.attendees.length ? '👥 ' + t.meeting.attendees.length + ' · ' : ''}${t.steps.length ? (dn === t.steps.length ? '✓ prepped' : 'prep ' + dn + '/' + t.steps.length) : 'no prep yet'}</span></button>
+      <span class="hint">${t.meeting.where ? IC('pin') + ' ' + esc(whereTxt(t.meeting.where)) + ' · ' : ''}${t.meeting.attendees && t.meeting.attendees.length ? IC('user') + ' ' + t.meeting.attendees.length + ' · ' : ''}${t.steps.length ? (dn === t.steps.length ? '✓ prepped' : 'prep ' + dn + '/' + t.steps.length) : 'no prep yet'}</span></button>
       ${t.meeting.link && !past ? `<a class="btn sm pri" href="${esc(t.meeting.link)}" target="_blank" rel="noopener">Join</a>` : ''}</div>`;
   };
   const noun = meetTab === 'e' ? 'event' : meetTab === 'a' ? 'item' : 'meeting', tabs = `<div class="mtabs">${[['m', 'Meetings', nM], ['e', 'Events', nE], ['a', 'All', nM + nE]].map(([k, n, c]) => `<button class="btn sm ${meetTab === k ? 'pri' : ''}" data-act="mtab" data-id="${k}">${n} <span class="hint">${c}</span></button>`).join('')}</div>`;
@@ -416,7 +435,7 @@ function arcRow(r) {
     (r.tags || []).length ? `<div class="hint">${r.tags.map(x => '#' + esc(x)).join(' ')}</div>` : '',
     (r.links || []).length ? `<div class="lkrow">${linkChips(r)}</div>` : '',
     `<div class="hint">${[r.due ? 'Due ' + esc(fmtDay(r.due)) + (r.time ? ' ' + esc(fmtTime(r.time)) : '') : '', 'Completed ' + dt(r.doneAt), r.created ? 'Created ' + dt(r.created) : '', 'Archived ' + dt(r.arch)].filter(Boolean).join(' · ')}</div>`,
-    m && m.start ? `<div class="hint">📅 ${esc(fmtDT(new Date(m.start)))}${m.end ? ' – ' + esc(fmtTime(ymdTime(new Date(m.end)))) : ''}${m.where ? ' · ' + esc(whereTxt(m.where)) : ''}${(m.attendees || []).length ? ' · ' + m.attendees.length + ' people' : ''}${m.cal ? ` · <a href="${esc(m.cal)}" target="_blank" rel="noopener">Open in Google Calendar ↗</a>` : ''}</div>` : ''].join('');
+    m && m.start ? `<div class="hint">${IC('cal')} ${esc(fmtDT(new Date(m.start)))}${m.end ? ' – ' + esc(fmtTime(ymdTime(new Date(m.end)))) : ''}${m.where ? ' · ' + esc(whereTxt(m.where)) : ''}${(m.attendees || []).length ? ' · ' + m.attendees.length + ' people' : ''}${m.cal ? ` · <a href="${esc(m.cal)}" target="_blank" rel="noopener">Open in Google Calendar ↗</a>` : ''}</div>` : ''].join('');
   return `<details class="arow k${r.lk === 'p' ? 'p' : 'w'}"><summary><span class="atitle">${esc(r.title || '(no title)')}</span><span class="ameta">${esc(r.ln || '')} · ${dt(r.doneAt)}</span><span class="abk ${r.bk ? 'ok' : ''}" title="${r.bk ? 'Backed up to Google Drive ' + dt(r.bk) : 'Not backed up to Google Drive yet'}">${r.bk ? '☁✓' : '☁…'}</span></summary><div class="abody">${body}</div></details>`;
 }
 function arcResults() {
@@ -585,7 +604,7 @@ function viewReport() {
   <div class="card noprint" style="margin-bottom:12px"><div class="row" style="justify-content:space-between"><div class="row"><span class="hint">Group by</span><div class="seg"><button class="${by === 'day' ? 'on' : ''}" data-act="repgroup" data-id="day">Day</button><button class="${by === 'list' ? 'on' : ''}" data-act="repgroup" data-id="list">List</button></div></div>
     <div class="row"><select id="repfmt" aria-label="Copy format"><option value="plain" ${fmt === 'plain' ? 'selected' : ''}>Plain text</option><option value="md" ${fmt === 'md' ? 'selected' : ''}>Markdown</option></select><button class="btn pri sm" data-act="repcopy">Copy report</button><button class="btn sm" data-act="repprint">Print / PDF</button><button class="btn sm" data-act="repcsv">CSV</button></div></div></div>
   ${sec('✓ Completed', d.tasks.length, groups.length ? groups.map(([k, arr]) => `<div class="rgh">${esc(k)} · ${arr.length}</div>${arr.map(t => line(t, esc(by === 'list' ? dlabel(new Date(t.doneAt)) : (listById(t.list) || {}).name || ''))).join('')}`).join('') : '<div class="empty">Nothing completed in this week.</div>', 'ok')}
-  ${d.meetings.length ? sec('📅 Meetings', d.meetings.length, d.meetings.map(t => line(t, esc(fmtDT(new Date(t.meeting.start))) + (t.meeting.attendees?.length ? ` · ${t.meeting.attendees.length} people` : ''))).join('')) : ''}
+  ${d.meetings.length ? sec(IC('users') + ' Meetings', d.meetings.length, d.meetings.map(t => line(t, esc(fmtDT(new Date(t.meeting.start))) + (t.meeting.attendees?.length ? ` · ${t.meeting.attendees.length} people` : ''))).join('')) : ''}
   ${d.slipped.length ? sec('Still open from this week', d.slipped.length, d.slipped.map(t => line(t, 'was due ' + esc(fmtDay(t.due)))).join(''), 'bad') : ''}
   ${d.next.length ? sec('Coming up next week', d.next.length, d.next.map(t => line(t, esc(fmtDay(t.due)) + (t.time ? ' · ' + esc(fmtTime(t.time)) : ''))).join('')) : ''}`;
 }
@@ -713,7 +732,7 @@ function ageTxt(t) { if (!(t.created > 1e12)) return ''; const d = Math.floor((D
 function schedCard(items) {
   const rows = items.slice(0, 5).map(t => { const l = listById(t.list) || {};
     return `<div class="ns k${kindOf(t)}"><span class="nsd" style="background:${lcol(l) || 'var(--mute)'}" title="${esc(l.name || '')}"></span><a href="#" class="nst" data-open="${t.id}">${esc(t.title)}</a>${t.star ? '<span class="nsstar">★</span>' : ''}<span class="nsa" title="${ageTxt(t) ? 'Added ' + (ageTxt(t) === 'new' ? 'today' : ageTxt(t) + ' ago') : ''}">${ageTxt(t)}</span>` +
-      `<span class="nsq"><button class="btn sm" data-ns="${t.id}" data-when="0">Today</button><button class="btn sm" data-ns="${t.id}" data-when="1">Tmrw</button><label class="btn sm nspick" title="Pick a date">📅<input type="date" data-nspick="${t.id}" aria-label="Pick date"></label></span></div>`; }).join('');
+      `<span class="nsq"><button class="btn sm" data-ns="${t.id}" data-when="0">Today</button><button class="btn sm" data-ns="${t.id}" data-when="1">Tmrw</button><label class="btn sm nspick" title="Pick a date">${IC('cal')}<input type="date" data-nspick="${t.id}" aria-label="Pick date"></label></span></div>`; }).join('');
   return `<div class="card nscard"><h3>Needs scheduling <span class="hint">${items.length}</span><button class="btn sm" data-go="unscheduled">See all</button></h3>${rows}${items.length > 5 ? `<div class="hint" style="padding-top:6px">Showing 5 of ${items.length}, oldest first</div>` : ''}</div>`;
 }
 function setDue(id, d) { const x = byId(id); if (!x || x.ce) return; x.due = d; touch(x); commit(); toast('Scheduled ' + fmtDay(d)); }
@@ -728,20 +747,20 @@ const hideEv = () => db.prefs.hideEv !== false;
 const upMeetings = (ev) => live().filter(t => !t.done && t.meeting && t.meeting.start && isEv(t) === !!ev).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
 function mtgDayHTML(day, ms) {
   const open = mtgOpen.has(day), first = ms[0];
-  return `<div class="mtgd"><button class="mtgs ${open ? 'on' : ''}" data-act="mtgtog" data-id="${day}" aria-expanded="${open}"><span>📅 ${ms.length} meeting${ms.length === 1 ? '' : 's'} · ${first.meeting.allDay ? 'all day' : 'first ' + esc(mtgTime(first))}</span><span class="mtgc">${open ? '⌃' : '⌄'}</span></button>${open ? ms.map(t => `<div class="mtgi"><i class="kd k${kindOf(t)}"></i><span class="hint mtgt">${esc(mtgTime(t))}</span><a class="mtgn" href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${esc(t.title)}</a></div>`).join('') : ''}</div>`;
+  return `<div class="mtgd"><button class="mtgs ${open ? 'on' : ''}" data-act="mtgtog" data-id="${day}" aria-expanded="${open}"><span>${IC('users')} ${ms.length} meeting${ms.length === 1 ? '' : 's'} · ${first.meeting.allDay ? 'all day' : 'first ' + esc(mtgTime(first))}</span><span class="mtgc">${open ? '⌃' : '⌄'}</span></button>${open ? ms.map(t => `<div class="mtgi"><i class="kd k${kindOf(t)}"></i><span class="hint mtgt">${esc(mtgTime(t))}</span><a class="mtgn" href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${esc(t.title)}</a></div>`).join('') : ''}</div>`;
 }
 function evDayHTML(day, es) {
   const hide = hideEv(), key = hide ? day : 'ev' + day, first = es[0];
-  const sum = `🎟 ${es.length} event${es.length === 1 ? '' : 's'} · ${first.meeting.allDay ? 'all day' : 'first ' + esc(mtgTime(first))}`;
+  const sum = `${IC('calev')} ${es.length} event${es.length === 1 ? '' : 's'} · ${first.meeting.allDay ? 'all day' : 'first ' + esc(mtgTime(first))}`;
   const list = () => es.map(t => `<div class="mtgi"><i class="kd kp"></i><span class="hint mtgt">${esc(mtgTime(t))}</span><a class="mtgn" href="#" data-open="${t.id}">${esc(t.title)}</a></div>`).join('');
-  if (hide) { const on = evShow.has(key); return `<div class="mtgd evd"><div class="mtgs evs ${on ? 'on' : ''}"><span>${sum}</span><button class="evb" data-act="evtog" data-id="${key}" aria-label="${on ? 'Hide event details' : 'Show event details'}" title="${on ? 'Hide' : 'Show'} details">${on ? '🙈' : '👁'}</button></div>${on ? list() : ''}</div>`; }
+  if (hide) { const on = evShow.has(key); return `<div class="mtgd evd"><div class="mtgs evs ${on ? 'on' : ''}"><span>${sum}</span><button class="evb" data-act="evtog" data-id="${key}" aria-label="${on ? 'Hide event details' : 'Show event details'}" title="${on ? 'Hide' : 'Show'} details">${IC(on ? 'eyeoff' : 'eye')}</button></div>${on ? list() : ''}</div>`; }
   const open = mtgOpen.has(key);
   return `<div class="mtgd evd"><button class="mtgs evs ${open ? 'on' : ''}" data-act="mtgtog" data-id="${key}" aria-expanded="${open}"><span>${sum}</span><span class="mtgc">${open ? '⌃' : '⌄'}</span></button>${open ? list() : ''}</div>`;
 }
 function evNext() { const td = todayStr(), now = new Date(); return upMeetings(true).find(t => ymd(new Date(t.meeting.start)) === td && new Date(t.meeting.end || t.meeting.start) >= now); }
 function evStrip(t) {
   const hide = hideEv(), on = !hide || evShow.has('next'), mins = (new Date(t.meeting.start) - Date.now()) / 60000, cls = t.meeting.allDay ? '' : mins <= 30 ? 'hot' : mins <= 180 ? 'warm' : '';
-  return `<div class="evn ${cls}" id="evn"><span class="evl">Next event</span><span class="evt">${esc(mtgTime(t))}</span>${on ? `<a class="evtt" href="#" data-open="${t.id}">${esc(t.title)}</a>` : '<span class="evtt">Personal event</span>'}<span class="hint evc" data-cds="${esc(t.meeting.start)}" data-cde="${esc(t.meeting.end || '')}">${meetCD(t.meeting.start, t.meeting.end)}</span>${hide ? `<button class="evb" data-act="evtog" data-id="next" aria-label="${on ? 'Hide event details' : 'Show event details'}">${on ? '🙈' : '👁'}</button>` : ''}</div>`;
+  return `<div class="evn ${cls}" id="evn"><span class="evl">Next event</span><span class="evt">${esc(mtgTime(t))}</span>${on ? `<a class="evtt" href="#" data-open="${t.id}">${esc(t.title)}</a>` : '<span class="evtt">Personal event</span>'}<span class="hint evc" data-cds="${esc(t.meeting.start)}" data-cde="${esc(t.meeting.end || '')}">${meetCD(t.meeting.start, t.meeting.end)}</span>${hide ? `<button class="evb" data-act="evtog" data-id="next" aria-label="${on ? 'Hide event details' : 'Show event details'}">${IC(on ? 'eyeoff' : 'eye')}</button>` : ''}</div>`;
 }
 function tkItems(nm) { const td = todayStr(), now = new Date(); return upMeetings().filter(t => t !== nm && ymd(new Date(t.meeting.start)) === td && new Date(t.meeting.end || t.meeting.start) >= now); }
 function tkHTML(nm) {
@@ -763,7 +782,7 @@ function viewDash() {
   if (nm) {
     const st = new Date(nm.meeting.start), done = nm.steps.filter(s => s.done).length;
     nextCard = `<div class="card next"><h3 data-go="meetings" style="cursor:pointer">Next meeting <span data-cds="${esc(nm.meeting.start)}" data-cde="${esc(nm.meeting.end || '')}">${meetCD(nm.meeting.start, nm.meeting.end)}</span></h3><div class="big" data-go="meetings" style="cursor:pointer">${esc(nm.title)}</div>
-      <div class="meta"><span>${fmtDT(st)}</span>${nm.meeting.where ? `<span>📍 ${esc(whereTxt(nm.meeting.where))}</span>` : ''}${nm.meeting.attendees?.length ? `<span>👥 ${nm.meeting.attendees.length}</span>` : ''}</div>
+      <div class="meta"><span>${fmtDT(st)}</span>${nm.meeting.where ? `<span>${IC('pin')} ${esc(whereTxt(nm.meeting.where))}</span>` : ''}${nm.meeting.attendees?.length ? `<span>${IC('user')} ${nm.meeting.attendees.length}</span>` : ''}</div>
       <div class="row" style="margin-top:10px">${nm.meeting.link ? `<a class="btn pri" href="${esc(nm.meeting.link)}" target="_blank" rel="noopener">Join</a>` : ''}<button class="btn" data-go="meetings">All meetings this week</button><button class="btn" data-open="${nm.id}">Open prep brief</button>
       <span class="hint">${nm.steps.length ? `Prep ${done}/${nm.steps.length}` : 'No prep checklist yet'}</span></div></div>`;
     const tk = tkHTML(nm); if (tk) nextCard = nextCard.replace(/<\/div><\/div>$/, `</div><div class="tkr" id="tkr">${tk}</div></div>`);
@@ -778,7 +797,7 @@ function viewDash() {
   const days = {}, mdays = {}, edays = {}; wk.filter(t => !t.meeting).forEach(t => (days[t.due] = days[t.due] || []).push(t));
   upMeetings().forEach(t => { const d = ymd(new Date(t.meeting.start)); if (d > td && d <= addDaysStr(td, 7)) (mdays[d] = mdays[d] || []).push(t); });
   upMeetings(true).forEach(t => { const d = ymd(new Date(t.meeting.start)); if (d > td && d <= addDaysStr(td, 7)) (edays[d] = edays[d] || []).push(t); });
-  const upcoming = [...new Set([...Object.keys(days), ...Object.keys(mdays), ...Object.keys(edays)])].sort().map(d => `<div class="day"><b>${fmtDay(d)}</b><div>${mdays[d] ? mtgDayHTML(d, mdays[d]) : ''}${edays[d] ? evDayHTML(d, edays[d]) : ''}${(days[d] || []).map(t => `<div><i class="kd k${kindOf(t)}"></i><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${t.meeting ? '📅 ' : ''}${esc(t.title)}</a> <span class="hint">${fmtTime(t.time)}</span></div>`).join('')}</div></div>`).join('');
+  const upcoming = [...new Set([...Object.keys(days), ...Object.keys(mdays), ...Object.keys(edays)])].sort().map(d => `<div class="day"><b>${fmtDay(d)}</b><div>${mdays[d] ? mtgDayHTML(d, mdays[d]) : ''}${edays[d] ? evDayHTML(d, edays[d]) : ''}${(days[d] || []).map(t => `<div><i class="kd k${kindOf(t)}"></i><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${t.meeting ? IC(isEv(t) ? 'calev' : 'users') + ' ' : ''}${esc(t.title)}</a> <span class="hint">${fmtTime(t.time)}</span></div>`).join('')}</div></div>`).join('');
   const hist = []; for (let i = 13; i >= 0; i--) { const a = new Date(); a.setHours(0, 0, 0, 0); a.setDate(a.getDate() - i); const s = +a, e = s + DAY; hist.push([a, live().filter(t => t.done && t.doneAt >= s && t.doneAt < e).length]); }
   const mx = Math.max(1, ...hist.map(x => x[1]));
   return `<h2 class="vt">${greet}, ${esc(userName())}</h2><p class="sub">${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${overdue.length ? ` · <b style="color:var(--bad)">${overdue.length} overdue</b>` : ''}</p>
@@ -792,7 +811,7 @@ function viewDash() {
   <div class="grid cols"><div class="grid">
     ${nextCard}
     <div class="card"><h3>Focus <button class="btn sm" data-go="today">See all</button></h3>${focus.length ? `<div class="tg">${focus.map(t => taskRow(t, { noDay: true })).join('')}</div>` : '<div class="empty">All clear — nothing due today.</div>'}</div>
-    <div class="card"><h3>★ Important <button class="btn sm" data-go="important">See all</button></h3>${starred.length ? `<div class="tg">${starred.slice(0, 6).map(t => taskRow(t)).join('')}</div>${starred.length > 6 ? `<div class="hint" style="padding-top:8px">+${starred.length - 6} more</div>` : ''}` : '<div class="empty">Tap ☆ on any task to pin it here.</div>'}</div>
+    <div class="card"><h3><span>${IC('star')} Important</span> <button class="btn sm" data-go="important">See all</button></h3>${starred.length ? `<div class="tg">${starred.slice(0, 6).map(t => taskRow(t)).join('')}</div>${starred.length > 6 ? `<div class="hint" style="padding-top:8px">+${starred.length - 6} more</div>` : ''}` : '<div class="empty">Tap ☆ on any task to pin it here.</div>'}</div>
     ${unsched.length ? schedCard(unsched) : ''}
   </div><div class="grid">
     <div class="card"><h3>Coming up</h3>${upcoming || '<div class="empty">Nothing in the next 7 days.</div>'}</div>
@@ -818,7 +837,7 @@ function prepHTML(t) {
   let h = '';
   if (m) {
     const st = new Date(m.start), en = m.end ? new Date(m.end) : null;
-    h += `<h4>When &amp; where</h4><div>${m.allDay ? fmtDay(ymd(st)) + ' (all day)' : fmtDT(st) + (en ? ' – ' + en.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '')}${m.where ? `<br>📍 ${esc(m.where)}` : ''}</div>`;
+    h += `<h4>When &amp; where</h4><div>${m.allDay ? fmtDay(ymd(st)) + ' (all day)' : fmtDT(st) + (en ? ' – ' + en.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '')}${m.where ? `<br>${IC('pin')} ${esc(m.where)}` : ''}</div>`;
     if (m.link) h += `<div style="margin-top:6px"><a class="btn pri sm" href="${esc(m.link)}" target="_blank" rel="noopener">Join meeting</a></div>`;
     if (m.organizer) h += `<h4>Organizer</h4><div>${esc(m.organizer)}</div>`;
     if (m.attendees?.length) h += `<h4>Attendees (${m.attendees.length})</h4><div class="row">${m.attendees.map(a => `<span class="pill">${esc(a)}</span>`).join('')}</div>`;
@@ -843,13 +862,13 @@ function renderDrawer() {
   el.dataset.kind = kindOf(t);
   el.innerHTML = `<div class="dh"><button class="btn sm" data-act="closedrawer">← Close</button><div class="row"><button class="btn sm" data-done="${t.id}">${t.done ? 'Reopen' : 'Mark done'}</button><button class="btn sm danger" data-act="deltask" data-id="${t.id}">Delete</button></div></div>
   <div class="fld"><textarea class="titlein" id="f-title" rows="1" aria-label="Task title">${esc(t.title)}</textarea></div>
-  ${t.ce ? `<p class="hint" style="margin-top:-6px">📅 From Google Calendar${isRO(t) ? ' (read-only)' : ''} — details can’t be edited here; change them in Google Calendar. You can add tags, mark it done, star it or delete it. <a href="${esc(calLink(t))}" target="_blank" rel="noopener">Open in Google Calendar ↗</a></p>` : ''}
+  ${t.ce ? `<p class="hint" style="margin-top:-6px">${IC('cal')} From Google Calendar${isRO(t) ? ' (read-only)' : ''} — details can’t be edited here; change them in Google Calendar. You can add tags, mark it done, star it or delete it. <a href="${esc(calLink(t))}" target="_blank" rel="noopener">Open in Google Calendar ↗</a></p>` : ''}
   ${t.done ? `<div class="fld"><label>Completed on</label><input type="date" id="f-doneat" value="${t.doneAt ? doneDay(t) : ''}"></div>` : ''}
   <div class="row"><button class="btn sm ${t.star ? 'pri' : ''}" data-star="${t.id}">${t.star ? '★ Important' : '☆ Mark important'}</button>
-    <button class="btn sm ${t.myDay ? 'pri' : ''}" data-act="myday" data-id="${t.id}">☀ ${t.myDay ? 'In My Day' : 'Add to My Day'}</button></div>
+    <button class="btn sm ${t.myDay ? 'pri' : ''}" data-act="myday" data-id="${t.id}">${IC('sun')} ${t.myDay ? 'In My Day' : 'Add to My Day'}</button></div>
   <div class="two"><div class="fld"><label>Due date</label><input type="date" id="f-due" value="${t.due}"></div>
     <div class="fld"><label>Time</label><input type="time" id="f-time" value="${t.time}"></div></div>
-  ${t.ce ? '' : '<div class="row" style="margin:-2px 0 6px"><button type="button" class="btn sm" data-act="duenow" title="Set the date and time to right now">⏱ Now</button></div>'}
+  ${t.ce ? '' : '<div class="row" style="margin:-2px 0 6px"><button type="button" class="btn sm" data-act="duenow" title="Set the date and time to right now">' + IC('clock') + ' Now</button></div>'}
   <div class="two"><div class="fld"><label>Reminder</label><select id="f-remind">${[['', 'None'], [0, 'At due time'], [5, '5 min before'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before']].map(([v, n]) => `<option value="${v}" ${(t.remind == null ? '' : String(t.remind)) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fld"><label>Repeat</label><select id="f-repeat">${[['', 'Never'], ['daily', 'Daily'], ['weekdays', 'Weekdays'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']].map(([v, n]) => `<option value="${v}" ${t.repeat === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
   <div class="two"><div class="fld"><label>Priority</label><select id="f-pri">${['None', 'Low', 'Medium', 'High'].map((n, i) => `<option value="${i}" ${t.priority === i ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
@@ -984,7 +1003,7 @@ function openSmart(text = '', defList) {
       <div class="two"><div class="fld"><label>List</label><select id="smList">${listOpts()}</select></div>
         <div class="fld"><label>Priority</label><select id="smPri">${opts([[0, 'None'], [1, 'Low'], [2, 'Medium'], [3, 'High']], 0)}</select></div></div>
       <div class="two"><div class="fld"><label>Due date</label><input type="date" id="smDue"></div><div class="fld"><label>Time</label><input type="time" id="smTime"></div></div>
-      <div class="row" style="margin:-2px 0 6px"><button type="button" class="btn sm" data-now="1" title="Set the date and time to right now">⏱ Now</button></div>
+      <div class="row" style="margin:-2px 0 6px"><button type="button" class="btn sm" data-now="1" title="Set the date and time to right now">' + IC('clock') + ' Now</button></div>
       <div class="two"><div class="fld"><label>Reminder</label><select id="smRem">${opts([['', 'None'], [0, 'At due time'], [5, '5 min before'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before']], db.prefs.remind ?? '')}</select></div>
         <div class="fld"><label>Repeat</label><select id="smRep">${opts([['', 'Never'], ['daily', 'Daily'], ['weekdays', 'Weekdays'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']], '')}</select></div></div>
       <div class="fld"><label>Tags (comma separated)</label><input type="text" id="smTags"></div>
@@ -1065,10 +1084,10 @@ function openMessage(text = '') {
     prev.innerHTML = items.map((m, mi) => {
       const invite = m.kind === 'invite';
       const when = m.when ? (m.when.allDay ? fmtDay(ymd(m.when.start)) : fmtDT(m.when.start)) : '';
-      const whenFld = m.when ? '' : `<div class="two"><div class="fld"><label>Date (not found in the text)</label><input type="date" class="mdate"></div><div class="fld"><label>Start time</label><input type="time" class="mtime" value="09:00"></div></div><div class="row" style="margin:-2px 0 6px"><button type="button" class="btn sm" data-now="1" title="Set the date and time to right now">⏱ Now</button></div>`;
-      return `<div class="card" style="margin-bottom:8px" data-mi="${mi}"><div class="row" style="justify-content:space-between"><span class="pill">${invite ? '📅 Meeting' : '✉ Email'}</span><span class="hint">${esc(when)}</span></div>
+      const whenFld = m.when ? '' : `<div class="two"><div class="fld"><label>Date (not found in the text)</label><input type="date" class="mdate"></div><div class="fld"><label>Start time</label><input type="time" class="mtime" value="09:00"></div></div><div class="row" style="margin:-2px 0 6px"><button type="button" class="btn sm" data-now="1" title="Set the date and time to right now">${IC('clock')} Now</button></div>`;
+      return `<div class="card" style="margin-bottom:8px" data-mi="${mi}"><div class="row" style="justify-content:space-between"><span class="pill">${invite ? IC('users') + ' Meeting' : IC('mail') + ' Email'}</span><span class="hint">${esc(when)}</span></div>
       <div class="fld"><label>Meeting title</label><input type="text" class="mtitle" value="${esc((invite ? '' : 'Follow up: ') + m.subject)}"></div>${whenFld}
-      ${invite ? `<div class="hint">${m.where ? '📍 ' + esc(m.where) + ' · ' : ''}${m.people.length} attendee(s)${m.agenda.length ? ' · agenda found (' + m.agenda.length + ')' : ''}${m.link ? ' · join link found' : ' · no join link found'}</div>
+      ${invite ? `<div class="hint">${m.where ? IC('pin') + ' ' + esc(m.where) + ' · ' : ''}${m.people.length} attendee(s)${m.agenda.length ? ' · agenda found (' + m.agenda.length + ')' : ''}${m.link ? ' · join link found' : ' · no join link found'}</div>
       <label class="hint"><input type="checkbox" class="mprep" checked> Add prep checklist</label>` : `<div class="hint">${m.from ? 'From ' + esc(m.from.replace(/<[^>]*>/g, '').trim()) : ''}</div>`}
       ${m.actions.length ? `<div class="hint" style="margin-top:6px">Action items found — tick to add as separate tasks:</div>${m.actions.map((a, ai) => `<label class="pr" style="display:flex;gap:8px"><input type="checkbox" class="mact" data-ai="${ai}" checked><input type="text" class="mactt" data-ai="${ai}" value="${esc(a)}" style="flex:1;border:0;background:none"></label>`).join('')}` : ''}</div>`;
     }).join('') || '<div class="hint">Paste something to see what I find.</div>';
