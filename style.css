@@ -507,3 +507,9 @@ a.lk.big{font-size:14px;line-height:30px;padding:0 14px;margin:2px 6px 2px 0}
 .mtgs .ic{margin-right:2px}
 .mtgs>span:first-child{display:inline-flex;align-items:center;gap:6px}
 .mtgs.evs>span:first-child .ic{color:#8a3fc0}
+.nav>span:first-child:not(.dot){display:inline-flex;width:20px;justify-content:center;flex:none}
+.nav>span:first-child .ic{width:18px;height:18px;vertical-align:middle;opacity:.85}
+.nav.on .ic{opacity:1}
+#tabs button b{display:flex;line-height:0}
+#tabs button b .ic{width:21px;height:21px;vertical-align:middle}
+.lcard .ic{width:17px;height:17px}

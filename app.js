@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.14-j'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.14-k'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -51,6 +51,14 @@ const ICP = {
   note: '<path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M15 3v6h6"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   star: '<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  dash: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  cdone: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  arch: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  rep: '<path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M15 3v6h6"/><path d="M8 13h8M8 17h8"/>',
+  cog: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12"/><circle cx="12" cy="12" r="3"/>',
   eyeoff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="M2 2l20 20"/>'
@@ -220,7 +228,7 @@ let curHash = (location.hash || '').startsWith('#/') ? location.hash : '#/dash';
 const rs = u => { try { history.replaceState(null, '', u); } catch {} };
 function navTo(h) { curHash = '#/' + h; try { location.hash = curHash; } catch {} render(); }
 const route = () => (curHash.replace(/^#\/?/, '') || 'dash').split('/');
-const VIEWS = [['search', 'Search', '⌕'], ['dash', 'Dashboard', '▦'], ['today', 'Today', '☀'], ['important', 'Important', '★'], ['planned', 'Planned', '▤'], ['all', 'All tasks', '☰'], ['done', 'Completed', '✓'], ['archive', 'Archive', '▣'], ['report', 'Weekly report', '▥'], ['avail', 'Availability', '◷']];
+const VIEWS = [['search', 'Search', 'search'], ['dash', 'Dashboard', 'dash'], ['today', 'Today', 'sun'], ['important', 'Important', 'star'], ['planned', 'Planned', 'calev'], ['all', 'All tasks', 'list'], ['done', 'Completed', 'cdone'], ['archive', 'Archive', 'arch'], ['report', 'Weekly report', 'rep'], ['avail', 'Availability', 'clock']];
 
 function counts() {
   const td = todayStr(), open = live().filter(t => !t.done && !t.ce);
@@ -231,13 +239,13 @@ function renderNav() {
   setTitle();
   const r = route()[0] + (route()[1] ? '/' + route()[1] : ''), c = counts();
   $('#side').innerHTML = `<h1>${esc(userName())}<span>Do</span></h1>` +
-    VIEWS.map(([k, n, i]) => `<button class="nav ${r === k ? 'on' : ''}" data-go="${k}"><span>${i}</span>${n}${c[k] ? `<span class="n">${c[k]}</span>` : ''}</button>`).join('') +
+    VIEWS.map(([k, n, i]) => `<button class="nav ${r === k ? 'on' : ''}" data-go="${k}"><span>${IC(i)}</span>${n}${c[k] ? `<span class="n">${c[k]}</span>` : ''}</button>`).join('') +
     `<div class="sep"></div><div class="sidelabel">Lists</div>` +
     ['w', 'p'].map(k => { const a = lists().filter(l => listKind(l) === k); return a.length ? `<div class="sgrp k${k}"><div class="sgl">${kindName(k)}</div>${a.map(l => `<button class="nav ${r === 'list/' + l.id ? 'on' : ''}" data-go="list/${l.id}"><span class="dot" style="background:${lcol(l)}"></span>${esc(l.name)}<span class="n">${live().filter(t => t.list === l.id && !t.done).length || ''}</span></button>`).join('')}</div>` : ''; }).join('') +
-    `<button class="nav" data-act="newlist"><span>＋</span>New list</button><div class="sep"></div>` +
-    `<button class="nav ${r === 'settings' ? 'on' : ''}" data-go="settings"><span>⚙</span>Settings &amp; sync</button>`;
-  const tabs = [['dash', 'Home', '▦'], ['today', 'Today', '☀'], ['planned', 'Planned', '▤'], ['lists', 'Lists', '☰'], ['settings', 'More', '⚙']];
-  $('#tabs').innerHTML = tabs.map(([k, n, i]) => `<button class="${r === k || (k === 'lists' && (r.startsWith('list/') || r === 'all' || r === 'important' || r === 'done' || r === 'archive' || r === 'report' || r === 'avail')) ? 'on' : ''}" data-go="${k}"><b>${i}</b>${n}</button>`).join('');
+    `<button class="nav" data-act="newlist"><span>${IC('plus')}</span>New list</button><div class="sep"></div>` +
+    `<button class="nav ${r === 'settings' ? 'on' : ''}" data-go="settings"><span>${IC('cog')}</span>Settings &amp; sync</button>`;
+  const tabs = [['dash', 'Home', 'dash'], ['today', 'Today', 'sun'], ['planned', 'Planned', 'calev'], ['lists', 'Lists', 'list'], ['settings', 'More', 'cog']];
+  $('#tabs').innerHTML = tabs.map(([k, n, i]) => `<button class="${r === k || (k === 'lists' && (r.startsWith('list/') || r === 'all' || r === 'important' || r === 'done' || r === 'archive' || r === 'report' || r === 'avail')) ? 'on' : ''}" data-go="${k}"><b>${IC(i)}</b>${n}</button>`).join('');
 }
 function render() { applyTheme(); renderNav(); renderView(); renderSync(); if (openId) renderDrawer(); afterRender(); }
 
@@ -706,9 +714,9 @@ function doneGroup(items) {
 document.addEventListener('toggle', e => { if (e.target.id === 'dgrp') doneOpen = e.target.open; }, true);
 function viewLists() {
   const c = counts();
-  const quick = [['all', 'All tasks', '☰', c.all], ['important', 'Important', '★', c.important], ['done', 'Completed', '✓', ''], ['archive', 'Archive', '▣', arcCache.length || ''], ['report', 'Weekly report', '▥', ''], ['avail', 'Availability', '◷', '']];
+  const quick = [['all', 'All tasks', 'list', c.all], ['important', 'Important', 'star', c.important], ['done', 'Completed', 'cdone', ''], ['archive', 'Archive', 'arch', arcCache.length || ''], ['report', 'Weekly report', 'rep', ''], ['avail', 'Availability', 'clock', '']];
   return `<h2 class="vt">Lists</h2><p class="sub"><button class="btn pri sm" data-act="newlist">＋ New list</button></p>
-  <div class="grid">${quick.map(([k, n, i, cnt]) => `<button class="lcard" data-go="${k}"><div class="row" style="justify-content:space-between"><span>${i} ${n}</span><span class="hint">${cnt}</span></div></button>`).join('')}</div>
+  <div class="grid">${quick.map(([k, n, i, cnt]) => `<button class="lcard" data-go="${k}"><div class="row" style="justify-content:space-between"><span>${IC(i)} ${n}</span><span class="hint">${cnt}</span></div></button>`).join('')}</div>
   ${listSections()}
   <p class="hint" style="margin-top:12px">Open a list to rename or delete it.</p>`;
 }
