@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.11-c'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.14-a'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -706,6 +706,21 @@ function schedCard(items) {
   return `<div class="card nscard"><h3>Needs scheduling <span class="hint">${items.length}</span><button class="btn sm" data-go="unscheduled">See all</button></h3>${rows}${items.length > 5 ? `<div class="hint" style="padding-top:6px">Showing 5 of ${items.length}, oldest first</div>` : ''}</div>`;
 }
 function setDue(id, d) { const x = byId(id); if (!x || x.ce) return; x.due = d; touch(x); commit(); toast('Scheduled ' + fmtDay(d)); }
+/* Dashboard meetings: collapsible per-day summary in Coming up, and a thin "later today" ticker under Next meeting (meetings only) */
+let mtgOpen = new Set(), tkIdx = 0, tkPause = 0;
+const mtgTime = t => { const st = new Date(t.meeting.start); return t.meeting.allDay ? 'All day' : fmtTime(`${p2(st.getHours())}:${p2(st.getMinutes())}`); };
+const upMeetings = () => live().filter(t => !t.done && t.meeting && t.meeting.start).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
+function mtgDayHTML(day, ms) {
+  const open = mtgOpen.has(day), first = ms[0];
+  return `<div class="mtgd"><button class="mtgs ${open ? 'on' : ''}" data-act="mtgtog" data-id="${day}" aria-expanded="${open}"><span>📅 ${ms.length} meeting${ms.length === 1 ? '' : 's'} · ${first.meeting.allDay ? 'all day' : 'first ' + esc(mtgTime(first))}</span><span class="mtgc">${open ? '⌃' : '⌄'}</span></button>${open ? ms.map(t => `<div class="mtgi"><i class="kd k${kindOf(t)}"></i><span class="hint mtgt">${esc(mtgTime(t))}</span><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${esc(t.title)}</a></div>`).join('') : ''}</div>`;
+}
+function tkItems(nm) { const td = todayStr(), now = new Date(); return upMeetings().filter(t => t !== nm && ymd(new Date(t.meeting.start)) === td && new Date(t.meeting.end || t.meeting.start) >= now); }
+function tkHTML(nm) {
+  const it = tkItems(nm); if (!it.length) return '';
+  tkIdx = ((tkIdx % it.length) + it.length) % it.length; const t = it[tkIdx];
+  return `<button class="tkb" data-act="tkprev" aria-label="Previous meeting"${it.length < 2 ? ' disabled' : ''}>‹</button><span class="tkl">Later today</span><span class="tkt">${esc(mtgTime(t))}</span><a class="tkn" href="#" data-open="${t.id}">${esc(t.title)}</a><span class="hint tkc">${tkIdx + 1} of ${it.length}</span><button class="tkb" data-act="tknext" aria-label="Next meeting"${it.length < 2 ? ' disabled' : ''}>›</button>`;
+}
+function tkRefresh() { const el = document.getElementById('tkr'); if (!el) return; const nm = upMeetings().find(t => !t.done && new Date(t.meeting.end || t.meeting.start) >= new Date()); const h = tkHTML(nm); if (!h) { el.remove(); return; } el.innerHTML = h; }
 function viewDash() {
   const td = todayStr(), now = new Date(), open = live().filter(t => !t.done && !t.ce);
   const overdue = open.filter(t => t.due && t.due < td).sort(byDue), dueToday = open.filter(t => t.due === td);
@@ -722,11 +737,13 @@ function viewDash() {
       <div class="meta"><span>${fmtDT(st)}</span>${nm.meeting.where ? `<span>📍 ${esc(nm.meeting.where)}</span>` : ''}${nm.meeting.attendees?.length ? `<span>👥 ${nm.meeting.attendees.length}</span>` : ''}</div>
       <div class="row" style="margin-top:10px">${nm.meeting.link ? `<a class="btn pri" href="${esc(nm.meeting.link)}" target="_blank" rel="noopener">Join</a>` : ''}<button class="btn" data-go="meetings">All meetings this week</button><button class="btn" data-open="${nm.id}">Open prep brief</button>
       <span class="hint">${nm.steps.length ? `Prep ${done}/${nm.steps.length}` : 'No prep checklist yet'}</span></div></div>`;
+    const tk = tkHTML(nm); if (tk) nextCard = `<div class="nextwrap">${nextCard}<div class="tkr" id="tkr">${tk}</div></div>`;
   }
   const starred = open.filter(t => t.star).sort(byDue);
   const focus = [...overdue, ...open.filter(t => t.due === td || (t.myDay && t.due !== td && !(t.due && t.due < td))).sort(byDue)].slice(0, 8);
-  const days = {}; wk.forEach(t => (days[t.due] = days[t.due] || []).push(t));
-  const upcoming = Object.keys(days).sort().map(d => `<div class="day"><b>${fmtDay(d)}</b><div>${days[d].map(t => `<div><i class="kd k${kindOf(t)}"></i><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${t.meeting ? '📅 ' : ''}${esc(t.title)}</a> <span class="hint">${fmtTime(t.time)}</span></div>`).join('')}</div></div>`).join('');
+  const days = {}, mdays = {}; wk.filter(t => !t.meeting).forEach(t => (days[t.due] = days[t.due] || []).push(t));
+  upMeetings().forEach(t => { const d = ymd(new Date(t.meeting.start)); if (d > td && d <= addDaysStr(td, 7)) (mdays[d] = mdays[d] || []).push(t); });
+  const upcoming = [...new Set([...Object.keys(days), ...Object.keys(mdays)])].sort().map(d => `<div class="day"><b>${fmtDay(d)}</b><div>${mdays[d] ? mtgDayHTML(d, mdays[d]) : ''}${(days[d] || []).map(t => `<div><i class="kd k${kindOf(t)}"></i><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${t.meeting ? '📅 ' : ''}${esc(t.title)}</a> <span class="hint">${fmtTime(t.time)}</span></div>`).join('')}</div></div>`).join('');
   const hist = []; for (let i = 13; i >= 0; i--) { const a = new Date(); a.setHours(0, 0, 0, 0); a.setDate(a.getDate() - i); const s = +a, e = s + DAY; hist.push([a, live().filter(t => t.done && t.doneAt >= s && t.doneAt < e).length]); }
   const mx = Math.max(1, ...hist.map(x => x[1]));
   return `<h2 class="vt">${greet}, ${esc(userName())}</h2><p class="sub">${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${overdue.length ? ` · <b style="color:var(--bad)">${overdue.length} overdue</b>` : ''}</p>
@@ -1642,10 +1659,12 @@ document.addEventListener('click', e => {
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); if (go.dataset.go === 'settings') { if (t.closest('.sync')) setSection('sync', true); else setOpen = false; } navTo(go.dataset.go); return; }
   if (t.closest('a.lk')) { e.stopPropagation(); return; } // links to Keep / email open in a new tab without opening the task
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
-  const ar = t.closest('[data-act=archiveDone],[data-act=arcsync],[data-act=arcmore],[data-act=arctab],[data-act=arccopy]');
+  const ar = t.closest('[data-act=archiveDone],[data-act=arcsync],[data-act=arcmore],[data-act=arctab],[data-act=arccopy],[data-act=mtgtog],[data-act=tkprev],[data-act=tknext]');
   if (ar) { const a = ar.dataset.act;
     if (a === 'arcmore') { arcMax += 100; renderView(); }
     else if (a === 'arctab') { arcTab = ar.dataset.id; renderView(); }
+    else if (a === 'mtgtog') { const k = ar.dataset.id; mtgOpen.has(k) ? mtgOpen.delete(k) : mtgOpen.add(k); renderView(); }
+    else if (a === 'tkprev' || a === 'tknext') { tkIdx += a === 'tknext' ? 1 : -1; tkPause = Date.now() + 15000; tkRefresh(); }
     else if (a === 'arccopy') { const r = repCache.find(x => x.id === ar.dataset.id); if (r) navigator.clipboard.writeText(r.text).then(() => toast('Report copied'), () => toast('Copy was blocked — select the text and copy it')); }
     else if (a === 'arcsync') { if (!settings.gConnected) toast('Connect Google in Settings → Cloud sync first'); else syncNow(true); }
     else { const items = live().filter(x => x.done); if (!items.length) return toast('Nothing completed to archive'); if (!confirm(`Archive ${items.length} completed task${items.length === 1 ? '' : 's'}?\n\nThey move to the Archive as read-only, keep all their details, and stop syncing with Google Tasks and Calendar. A copy is backed up to Google Drive.`)) return;
@@ -1779,7 +1798,7 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
     rs(location.pathname + '#/dash'); setTimeout(() => (/\n/.test(txt) ? openMessage(txt) : openMessage(txt)), 300);
   } else if (st.get('add')) { rs(location.pathname + '#/dash'); setTimeout(() => qa.focus(), 200); }
   const m = location.hash.match(/^#\/task\/(\w+)/); if (m && byId(m[1])) { openTask(m[1]); rs('#/dash'); }
-  render(); checkReminders(); setInterval(checkReminders, 30000); setInterval(tickCountdowns, 20000);
+  render(); checkReminders(); setInterval(checkReminders, 30000); setInterval(tickCountdowns, 20000); setInterval(() => { if (!document.hidden && Date.now() > tkPause && !document.querySelector('#tkr:hover, #tkr:focus-within')) { tkIdx++; tkRefresh(); } }, 5000);
   loadArc().then(() => autoArchive()); setInterval(() => autoArchive(), 3600000);
   setInterval(() => { if (!document.hidden && settings.gConnected) syncNow(false); }, 120000);
   if (settings.gConnected) syncNow(false);

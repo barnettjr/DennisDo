@@ -114,3 +114,5 @@ Google Calendar refreshes subscribed ICS/iCal feeds (for example an Outlook cale
 4. In DennisDo, go to Settings → Google Calendar → "Calendars to show" and tick that Google Calendar. Its events then arrive on DennisDo's normal sync, each calendar in its own list.
 
 Notes: the script only copies events into Google Calendar, and DennisDo only reads them (nothing is written back to the feed). Google may limit access if many people use the shared copy of the script at once, so make your own copy. Unticking the calendar in DennisDo later removes its list and the imported items (archived items stay).
+
+**Meetings on the dashboard.** In Coming up, each day's meetings collapse into one blue line ("2 meetings · first 9 AM"); tap it to expand the list with times, tap again to collapse. Tasks stay listed normally below it. Under the Next meeting card, a thin "Later today" ticker shows your other meetings for today (meetings only, no tasks): it rotates every few seconds, pauses when you hover or use the ‹ › arrows, and tapping a title opens it. It hides when there are no other meetings today.
