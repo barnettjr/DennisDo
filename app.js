@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.14-f'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.14-h'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -297,6 +297,7 @@ function viewMeetings() {
 }
 
 /* ---------- weekly report ---------- */
+const repMax = () => { const d = new Date().getDay(); return d === 6 || d === 0 ? 1 : 0; }; // on a weekend the running week is already the next one
 let repOff = 0; // 0 = this week, -1 = last week, ...
 const dlabel = (d, o) => d.toLocaleDateString(undefined, o || { weekday: 'short', month: 'short', day: 'numeric' });
 const inRep = () => { const ex = new Set(db.lists.filter(l => l.noReport).map(l => l.id)); return live().concat(arcCache).filter(t => !ex.has(t.list)); }; // archived tasks still count in older weeks' reports
@@ -565,7 +566,7 @@ function viewReport() {
   const line = (t, extra) => `<div class="rl">${t.lk ? `<span class="rlb" title="Archived">${esc(t.title)}</span>` : `<button class="rlb" data-open="${t.id}">${esc(t.title)}</button>`}<span class="hint">${extra}</span></div>`;
   const groups = repGroups(d, by);
   return `<h2 class="vt">Weekly report</h2>
-  <div class="repnav noprint"><button class="btn sm" data-act="repprev" aria-label="Previous week">‹ Prev</button><b>${esc(repRange(d))}</b><button class="btn sm" data-act="repnext" ${repOff >= 0 ? 'disabled' : ''} aria-label="Next week">Next ›</button>${repOff ? '<button class="btn sm" data-act="repthis">This week</button>' : ''}</div>
+  <div class="repnav noprint"><button class="btn sm" data-act="repprev" aria-label="Previous week">‹ Prev</button><b>${esc(repRange(d))}</b><button class="btn sm" data-act="repnext" ${repOff >= repMax() ? 'disabled' : ''} aria-label="Next week">Next ›</button>${repOff ? '<button class="btn sm" data-act="repthis">This week</button>' : ''}</div>
   <p class="hint noprint" style="margin-top:8px">Includes the weekend before (${esc(dlabel(d.w0, { month: 'short', day: 'numeric' }))}–${esc(dlabel(P.addDays(d.w0, 1), { month: 'short', day: 'numeric' }))}); this week’s weekend counts toward next week.</p>
   ${db.lists.some(l => l.noReport && !l.deleted) ? `<p class="hint noprint" style="margin-top:8px">Not included: ${db.lists.filter(l => l.noReport && !l.deleted).map(l => esc(l.name)).join(', ')} <button class="btn sm" data-go="lists">Change</button></p>` : ''}
   <div class="printonly"><b>${esc(repRange(d))}</b> · generated ${esc(new Date().toLocaleDateString())}</div>
@@ -610,7 +611,8 @@ function download(name, text, type) {
 async function reportAct(a, id) {
   const d = reportData(repOff), by = settings.reportGroup === 'list' ? 'list' : 'day';
   if (a === 'repprev') { repOff--; renderView(); }
-  else if (a === 'repnext') { if (repOff < 0) { repOff++; renderView(); } }
+  else if (a === 'repnext') { if (repOff < repMax()) { repOff++; renderView(); } }
+  else if (a === 'repweek') { repOff = repMax(); navTo('report'); }
   else if (a === 'repthis') { repOff = 0; renderView(); }
   else if (a === 'repgroup') { settings.reportGroup = id; saveSettings(); renderView(); }
   else if (a === 'repcopy') {
@@ -730,7 +732,7 @@ function viewDash() {
   const td = todayStr(), now = new Date(), open = live().filter(t => !t.done && !t.ce);
   const overdue = open.filter(t => t.due && t.due < td).sort(byDue), dueToday = open.filter(t => t.due === td);
   const wk = open.filter(t => t.due > td && t.due <= addDaysStr(td, 7)).sort(byDue);
-  const doneWeek = live().filter(t => t.done && t.doneAt >= Date.now() - 7 * DAY).length;
+  const wd = now.getDay(), rw = reportData(wd === 6 || wd === 0 ? 1 : 0), doneWeek = rw.tasks.length; // same week as the Weekly report (Sat–Fri; on a weekend it's already the next week's count)
   const hr = now.getHours(), greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
   const meetings = live().filter(t => !t.done && t.meeting && dueDT(t) && new Date(t.meeting.end || t.meeting.start) >= now).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
   const nm = meetings[0];
@@ -757,7 +759,7 @@ function viewDash() {
     <div class="card tile ${overdue.length ? 'bad' : ''}" data-go="today"><b>${overdue.length}</b><span>Overdue</span></div>
     <div class="card tile" data-go="today"><b>${dueToday.length}</b><span>Due today</span></div>
     <div class="card tile" data-go="planned"><b>${wk.length}</b><span>Next 7 days</span></div>
-    <div class="card tile ok"><b>${doneWeek}</b><span>Done this week</span></div>
+    <div class="card tile ok" data-act="repweek"><b>${doneWeek}</b><span>Done this week</span></div>
   </div>
   <div class="grid cols"><div class="grid">
     ${nextCard}
@@ -767,7 +769,7 @@ function viewDash() {
   </div><div class="grid">
     <div class="card"><h3>Coming up</h3>${upcoming || '<div class="empty">Nothing in the next 7 days.</div>'}</div>
     <div class="card"><h3>Lists <button class="btn sm" data-act="newlist">＋ New list</button></h3>${listSections()}</div>
-    <div class="card"><h3>This week <button class="btn sm" data-go="report">Weekly report</button></h3>${(() => { const w = reportData(0), dl = w.tasks.length - w.prevCount; return `<div class="row" style="align-items:baseline;gap:10px"><b style="font-size:30px;letter-spacing:-1px;color:var(--ok)">${w.tasks.length}</b><span class="hint">tasks completed${w.prevCount || w.tasks.length ? ` · ${dl >= 0 ? '▲' : '▼'} ${Math.abs(dl)} vs last week` : ''}${w.meetings.length ? ` · ${w.meetings.length} meeting${w.meetings.length > 1 ? 's' : ''}` : ''}</span></div>`; })()}</div>
+    <div class="card"><h3>This week <button class="btn sm" data-go="report">Weekly report</button></h3>${(() => { const w = rw, dl = w.tasks.length - w.prevCount; return `<div class="row" style="align-items:baseline;gap:10px"><b style="font-size:30px;letter-spacing:-1px;color:var(--ok)">${w.tasks.length}</b><span class="hint">tasks completed${w.prevCount || w.tasks.length ? ` · ${dl >= 0 ? '▲' : '▼'} ${Math.abs(dl)} vs last week` : ''}${w.meetings.length ? ` · ${w.meetings.length} meeting${w.meetings.length > 1 ? 's' : ''}` : ''}</span></div>`; })()}</div>
     <div class="card"><h3>Completed · last 14 days</h3><div class="spark">${hist.map(([d, n]) => `<i class="${n ? '' : 'z'}" style="height:${n ? Math.max(8, n / mx * 100) : 3}%" title="${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: ${n}"></i>`).join('')}</div><div class="sparklbl"><span>${hist[0][0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span><span>today</span></div></div>
   </div></div>`;
 }
