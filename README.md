@@ -4,7 +4,7 @@ A private To Do replacement. Installs as an app on iPhone, Android, Mac and Wind
 
 ## What it does
 
-|  | How it works |
+| You asked for | How it works |
 |---|---|
 | Runs on phone, tablet, computer | Installable PWA: opens in its own window, works offline |
 | Sync across devices, private | One JSON file in Drive's hidden *appDataFolder* (only this app can see it). Merges per task, so offline edits on two devices combine instead of overwriting |
@@ -136,3 +136,5 @@ Keep links are protected: a Keep-linked task is never rewritten on Google just b
 **Google Calendar link.** The sidebar (and the Lists page on a phone) has a Google Calendar entry under Availability that opens calendar.google.com in a new tab.
 
 **US time zones strip.** A thin strip at the very bottom of every screen (desktop and phone) shows the current time in Eastern, Central, Mountain and Pacific, with your own zone highlighted and +1 or −1 when the date differs. It ticks on the minute with no refresh and works offline. Turn it off in Settings → Personalization.
+
+Links found in a task's notes, title or steps are now remembered on the task, so deleting the link text doesn't remove the link: it stays in the task's Links list until you click its × and confirm. Typing a removed link again brings it back. On a phone the time zones strip sits in the space above the home bar, so it adds almost no height.

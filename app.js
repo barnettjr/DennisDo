@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.15-e'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.15-f'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -28,14 +28,22 @@ function linkLabel(u) {
     [/sharepoint\.com/, 'SharePoint'], [/onedrive|1drv\.ms/, 'OneDrive'], [/docs\.google\.com/, 'Google Docs'], [/drive\.google\.com/, 'Google Drive'], [/github\.com/, 'GitHub'], [/servicenow|service-now/, 'ServiceNow'], [/atlassian|jira/, 'Jira']];
   const m = L.find(([re]) => re.test(h)); return m ? m[1] : h;
 }
-function taskLinks(t) {
+/* Links found in a task's text are remembered on the task, so they stay even if the text is deleted. Only the × on the link removes one. */
+function captureLinks(t, ...texts) {
+  let ch = false; const have = new Set((t.links || []).map(x => x.u)), gone = new Set(t.nolinks || []);
+  texts.forEach(txt => taskLinks({ title: '', notes: txt, steps: [] }, true).forEach(l => { if (l.src === 'join' || have.has(l.url) || gone.has(l.url)) return; (t.links = t.links || []).push({ type: 'note', d: '', u: l.url }); have.add(l.url); ch = true; }));
+  return ch;
+}
+function taskLinks(t, raw) {
   const seen = new Set(), out = [];
   const add = (u, src) => { u = u.replace(/(?:[.,;:!?)\]]|&quot;|&#39;)+$/, ''); if (!/^https?:/i.test(u)) u = 'https://' + u; if (seen.has(u)) return; seen.add(u); out.push({ url: u, label: linkLabel(u), src }); };
   if (t.meeting && t.meeting.link) add(t.meeting.link, 'join');
   [[t.title, 't'], [t.notes, 'n'], ...(t.steps || []).map(x => [x.t, 's'])].forEach(([txt, sr]) => (String(txt || '').match(/https?:\/\/[^\s<>"]+|www\.[^\s<>"]+/gi) || []).forEach(u => add(u, sr)));
-  return out;
+  if (raw) return out;
+  const gone = new Set(t.nolinks || []); (t.links || []).forEach(l => { if (l && l.type === 'note' && /^https?:\/\//i.test(l.u) && !seen.has(l.u)) { seen.add(l.u); out.push({ url: l.u, label: linkLabel(l.u), src: 'k' }); } });
+  return out.filter(l => l.src === 'join' || !gone.has(l.url));
 }
-const linksHTML = ls => ls.map(l => `<div class="lrow"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}"><b>${esc(l.src === 'join' ? 'Join · ' + l.label : l.label)}</b><span>${esc(shortUrl(l.url, 70))}</span></a><button class="btn sm" data-copy="${esc(l.url)}" title="Copy link">Copy</button>${l.src === 'n' ? `<button class="lkx" data-rmnote="${esc(l.url)}" title="Remove this link from the notes" aria-label="Remove link">×</button>` : ''}</div>`).join('');
+const linksHTML = ls => ls.map(l => `<div class="lrow"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}"><b>${esc(l.src === 'join' ? 'Join · ' + l.label : l.label)}</b><span>${esc(shortUrl(l.url, 70))}</span></a><button class="btn sm" data-copy="${esc(l.url)}" title="Copy link">Copy</button>${l.src !== 'join' ? `<button class="lkx" data-rmnote="${esc(l.url)}" title="Remove this link" aria-label="Remove link">×</button>` : ''}</div>`).join('');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /* line icons (inline SVG, take the surrounding text colour) */
 const ICP = {
@@ -272,7 +280,7 @@ function taskRow(t, opts = {}) {
 }
 /* links Google attaches to a task (a Keep note, an email, a chat message…) — read-only, shown as chips */
 const lkInfo = l => { const ty = l.type || 'generic'; if (ty === 'keep_note') return [IC('note'), 'Keep note']; if (ty === 'email') return [IC('mail'), 'Email']; if (ty === 'chat_message') return [IC('chat'), 'Chat message']; let h = ''; try { h = new URL(l.u).hostname.replace(/^www\./, ''); } catch (e) {} return [IC('link'), l.d || h || 'Link']; };
-const linkChips = (t, big) => (t.links || []).filter(l => l && /^https?:\/\//i.test(l.u)).map(l => { const [i, n] = lkInfo(l); const a = `<a class="lk ${big ? 'big' : ''}" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer" title="${esc(l.d || n)}">${i} ${big ? 'Open ' + esc(n) : esc(n)}</a>`; return big ? `<span class="lkw">${a}<button class="lkx" data-rmlink="${esc(l.u)}" title="Remove this link" aria-label="Remove link">×</button></span>` : a; }).join('');
+const linkChips = (t, big) => (t.links || []).filter(l => l && l.type !== 'note' && /^https?:\/\//i.test(l.u)).map(l => { const [i, n] = lkInfo(l); const a = `<a class="lk ${big ? 'big' : ''}" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer" title="${esc(l.d || n)}">${i} ${big ? 'Open ' + esc(n) : esc(n)}</a>`; return big ? `<span class="lkw">${a}<button class="lkx" data-rmlink="${esc(l.u)}" title="Remove this link" aria-label="Remove link">×</button></span>` : a; }).join('');
 const group = (title, arr, cls = '') => arr.length ? `<div class="grp ${cls}">${title} · ${arr.length}</div><div class="card tg">${arr.map(t => taskRow(t)).join('')}</div>` : '';
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.time || '').localeCompare(b.time || '') || b.priority - a.priority || a.created - b.created;
 
@@ -870,14 +878,17 @@ function prepHTML(t) {
   return h;
 }
 function autosize(ta, min = 84) { if (!ta) return; ta.style.height = 'auto'; ta.style.height = Math.max(min, ta.scrollHeight + 2) + 'px'; }
-function openTask(id) { const tt = byId(id); if (!tt || tt.deleted) return; openId = id; $('#drawer').hidden = false; renderDrawer(); }
+function openTask(id) { const tt = byId(id); if (!tt || tt.deleted) return; if (captureLinks(tt, tt.notes)) { touch(tt); gtHold(tt); persist(); scheduleSync(); } openId = id; $('#drawer').hidden = false; renderDrawer(); }
 let syncPending = false; // a background sync that waited because a task was open
 function closeDrawer() { openId = null; $('#drawer').hidden = true; if (syncPending) { syncPending = false; scheduleSync(); } }
 function rmNoteLink(t, url) {
-  if (!confirm(`Remove this link from the notes?\n\n${shortUrl(url, 80)}\n\nThe link text is deleted from the notes on all your devices.`)) return;
+  if (!confirm(`Remove this link?\n\n${shortUrl(url, 80)}\n\nIt is removed from this task on all your devices and the link text is deleted from the task.`)) return;
   const norm = u => { u = u.replace(/(?:[.,;:!?)\]]|&quot;|&#39;)+$/, ''); return /^https?:/i.test(u) ? u : 'https://' + u; };
-  t.notes = String(t.notes || '').replace(/https?:\/\/[^\s<>"]+|www\.[^\s<>"]+/gi, m => norm(m) === url ? '' : m).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  touch(t); persist(); renderNav(); renderView(); scheduleSync(); renderDrawer();
+  const strip = x => String(x || '').replace(/https?:\/\/[^\s<>"]+|www\.[^\s<>"]+/gi, m => norm(m) === url ? '' : m).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  t.notes = strip(t.notes); t.title = strip(t.title) || t.title; (t.steps || []).forEach(x => { x.t = strip(x.t) || x.t; });
+  t.links = (t.links || []).filter(x => x.u !== url); if (!t.links.length) delete t.links;
+  t.nolinks = [...new Set([...(t.nolinks || []), url])];
+  touch(t); gtHold(t); persist(); renderNav(); renderView(); scheduleSync(); renderDrawer();
 }
 function rmStoredLink(t, url) {
   const l = (t.links || []).find(x => x.u === url); if (!l) return;
@@ -907,7 +918,7 @@ function renderDrawer() {
     <div class="fld"><label>List</label><select id="f-list">${listOpts(t.list)}</select><div class="hint dkind"><i></i>${kindName(kindOf(t))} · set by the list, change it in the list’s own settings</div></div></div>
   <div class="fld"><label>Tags (comma separated)</label><input id="f-tags" value="${esc(t.tags.join(', '))}"></div>
   <div class="fld"><label>Notes</label><div id="f-notesv" class="notesv" hidden></div><textarea id="f-notes">${esc(t.notes)}</textarea></div>
-  ${(t.links || []).length ? `<div class="fld"><label>Linked from Google</label><div class="lkrow">${linkChips(t, true)}</div></div>` : ''}
+  ${(t.links || []).some(l => l.type !== 'note') ? `<div class="fld"><label>Linked from Google</label><div class="lkrow">${linkChips(t, true)}</div></div>` : ''}
   <details class="linkbox" id="f-links" hidden><summary></summary><div class="linklist"></div></details>
   <div class="fld"><label>Steps</label><div id="steps">${t.steps.map((s, i) => `<div class="step ${s.done ? 'done' : ''}"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''}><input type="text" data-steptext="${i}" value="${esc(s.t)}"><button class="st" data-stepdel="${i}">✕</button></div>`).join('')}
     <div class="step"><span>＋</span><input type="text" id="f-newstep" placeholder="Add a step and press Enter"></div></div></div>
@@ -942,7 +953,7 @@ function drawerChange(e) {
   else if (id === 'f-pri') t.priority = Number(e.target.value);
   else if (id === 'f-list') t.list = e.target.value;
   else if (id === 'f-tags') t.tags = e.target.value.split(',').map(x => x.trim().replace(/^@/, '').toLowerCase()).filter(Boolean);
-  else if (id === 'f-notes') t.notes = e.target.value;
+  else if (id === 'f-notes') { const old = t.notes, nv = e.target.value; captureLinks(t, old); const oldU = new Set(taskLinks({ notes: old }, true).map(l => l.url)); if (t.nolinks) { const fresh = taskLinks({ notes: nv }, true).map(l => l.url).filter(u => !oldU.has(u)); t.nolinks = t.nolinks.filter(u => !fresh.includes(u)); if (!t.nolinks.length) delete t.nolinks; } t.notes = nv; captureLinks(t, nv); }
   else if (e.target.dataset.step != null) t.steps[+e.target.dataset.step].done = e.target.checked;
   else if (e.target.dataset.steptext != null) t.steps[+e.target.dataset.steptext].t = e.target.value;
   else return;
@@ -1455,6 +1466,7 @@ function keepSplit(title) {
 }
 const gtSkip = t => /^welcome\d/.test(t.id) || t.list === 'gs' || !!t.ce; // the built-in Getting started tips stay on this app
 function gtApply(t, g, kids, flat, keep) {
+  captureLinks(t, t.notes);
   t.title = g.title || t.title;
   let gn = g.notes || '';
   const ks = isKeepG(g) ? keepSplit(g.title) : null;

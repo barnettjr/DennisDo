@@ -539,3 +539,8 @@ a.lcard{display:block}
 :root.zones-on #toast{bottom:calc(90px + var(--zh))}
 @media(max-width:760px){#zones{gap:0;justify-content:space-around;font-size:11px}:root.zones-on #toast{bottom:calc(80px + var(--zh))}:root.zones-on #tabs{padding-bottom:0}}
 @media print{#zones{display:none!important}}
+
+@media(max-width:760px){
+  :root.zones-on{--zh:max(18px,env(safe-area-inset-bottom))}
+  #zones{align-items:flex-start;padding-top:3px;padding-bottom:0}
+}
