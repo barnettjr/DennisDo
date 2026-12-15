@@ -132,3 +132,5 @@ The quick-add icons (smart add, paste many, email), the sync pill and the light/
 Keep links are protected: a Keep-linked task is never rewritten on Google just because it was split or has no sync record yet, and if Google stops returning the Keep link for a task the app keeps the link it already has.
 
 **Links stay.** Links brought in from Google (Keep notes, emails) are added to the task and stay, even if Google later stops returning them, and they sync between your devices through Drive. Links typed into the notes stay as long as the text is there. The only way a link goes away is the × next to it in the task panel, which asks you to confirm first. A removed Google link isn't added back by the next sync. Removing a link doesn't change the Google task or the Keep note.
+
+**Google Calendar link.** The sidebar (and the Lists page on a phone) has a Google Calendar entry under Availability that opens calendar.google.com in a new tab.

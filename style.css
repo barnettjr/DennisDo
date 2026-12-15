@@ -523,3 +523,6 @@ a.lk.big{font-size:14px;line-height:30px;padding:0 14px;margin:2px 6px 2px 0}
 .lkx{border:1px solid var(--line,rgba(127,127,127,.35));background:none;color:var(--mute);width:30px;height:32px;line-height:1;font-size:18px;border-radius:0 999px 999px 0;cursor:pointer;padding:0}
 .lkx:hover{color:var(--bad,#c33);background:rgba(204,51,51,.1)}
 .lrow .lkx{border-radius:8px;margin-left:6px;height:30px;width:30px}
+a.nav,a.lcard{text-decoration:none;color:inherit;box-sizing:border-box}
+a.nav .n .ic{width:14px;height:14px;opacity:.7;vertical-align:middle}
+a.lcard{display:block}

@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.15-c'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.15-d'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -68,6 +68,7 @@ const ICP = {
   refresh: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   contrast: '<circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12z"/>',
+  ext: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12"/><circle cx="12" cy="12" r="3"/>',
   eyeoff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="M2 2l20 20"/>'
@@ -249,6 +250,7 @@ function renderNav() {
   const r = route()[0] + (route()[1] ? '/' + route()[1] : ''), c = counts();
   $('#side').innerHTML = `<h1>${esc(userName())}<span>Do</span></h1>` +
     VIEWS.map(([k, n, i]) => `<button class="nav ${r === k ? 'on' : ''}" data-go="${k}"><span>${IC(i)}</span>${n}${c[k] ? `<span class="n">${c[k]}</span>` : ''}</button>`).join('') +
+    `<a class="nav" href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer" title="Open Google Calendar in a new tab"><span>${IC('cal')}</span>Google Calendar<span class="n">${IC('ext')}</span></a>` +
     `<div class="sep"></div><div class="sidelabel">Lists</div>` +
     ['w', 'p'].map(k => { const a = lists().filter(l => listKind(l) === k); return a.length ? `<div class="sgrp k${k}"><div class="sgl">${kindName(k)}</div>${a.map(l => `<button class="nav ${r === 'list/' + l.id ? 'on' : ''}" data-go="list/${l.id}"><span class="dot" style="background:${lcol(l)}"></span>${esc(l.name)}<span class="n">${live().filter(t => t.list === l.id && !t.done).length || ''}</span></button>`).join('')}</div>` : ''; }).join('') +
     `<button class="nav" data-act="newlist"><span>${IC('plus')}</span>New list</button><div class="sep"></div>` +
@@ -725,7 +727,7 @@ function viewLists() {
   const c = counts();
   const quick = [['all', 'All tasks', 'list', c.all], ['important', 'Important', 'star', c.important], ['done', 'Completed', 'cdone', ''], ['archive', 'Archive', 'arch', arcCache.length || ''], ['report', 'Weekly report', 'rep', ''], ['avail', 'Availability', 'clock', '']];
   return `<h2 class="vt">Lists</h2><p class="sub"><button class="btn pri sm" data-act="newlist">＋ New list</button></p>
-  <div class="grid">${quick.map(([k, n, i, cnt]) => `<button class="lcard" data-go="${k}"><div class="row" style="justify-content:space-between"><span>${IC(i)} ${n}</span><span class="hint">${cnt}</span></div></button>`).join('')}</div>
+  <div class="grid">${quick.map(([k, n, i, cnt]) => `<button class="lcard" data-go="${k}"><div class="row" style="justify-content:space-between"><span>${IC(i)} ${n}</span><span class="hint">${cnt}</span></div></button>`).join('')}<a class="lcard" href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer"><div class="row" style="justify-content:space-between"><span>${IC('cal')} Google Calendar</span><span class="hint">${IC('ext')}</span></div></a></div>
   ${listSections()}
   <p class="hint" style="margin-top:12px">Open a list to rename or delete it.</p>`;
 }
