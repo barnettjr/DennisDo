@@ -4,7 +4,7 @@ A private To Do replacement. Installs as an app on iPhone, Android, Mac and Wind
 
 ## What it does
 
-| You asked for | How it works |
+|  | How it works |
 |---|---|
 | Runs on phone, tablet, computer | Installable PWA: opens in its own window, works offline |
 | Sync across devices, private | One JSON file in Drive's hidden *appDataFolder* (only this app can see it). Merges per task, so offline edits on two devices combine instead of overwriting |
