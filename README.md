@@ -126,3 +126,5 @@ Notes: the script only copies events into Google Calendar, and DennisDo only rea
 The sidebar, phone tab bar and Lists page use the same line icons (search, dashboard, sun, star, calendar, list, check, archive, report, clock, cog, plus).
 
 The quick-add icons (smart add, paste many, email), the sync pill and the light/dark button use the same line icons. The icons inside the quick-add box hide while you're typing there and come back when you click away.
+
+**Google Keep notes.** A Google Task that carries a Keep link and has a long title (a whole note) is shown with a short first part as its title (the first line, or the first sentence or about 70 characters), and the rest goes into the notes. Tasks that already came in are split the next time they sync. This is applied here only: the Google task and the Keep note are left as they are unless you edit that task here.

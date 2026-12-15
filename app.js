@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.14-l'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.15-a'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -1421,10 +1421,28 @@ const gtBody = (t, create) => {
   if (t.done) b.completed = new Date(t.doneAt || Date.now()).toISOString(); else if (!create) b.completed = null;
   return b;
 };
+/* Google Keep notes arrive as a task whose title is the whole note. For tasks that carry a Keep link, keep a short first part as the title and move the rest into the notes. */
+const isKeepG = g => !!(g && (g.links || []).some(x => x && x.type === 'keep_note'));
+function keepSplit(title) {
+  const tt = String(title || '').trim(), MAX = 80;
+  if (!tt) return null;
+  const nl = tt.search(/\r?\n/);
+  let head = nl >= 0 ? tt.slice(0, nl) : tt, rest = nl >= 0 ? tt.slice(nl).trim() : '';
+  if (head.length > MAX) {
+    const m = head.slice(0, MAX).match(/^(.{20,}?[.!?:])\s/) ; // prefer a sentence or label end
+    let cut = m ? m[1].length : head.lastIndexOf(' ', 70);
+    if (cut < 20) cut = 70;
+    rest = (head.slice(cut).trim() + (rest ? '\n' + rest : '')).trim(); head = head.slice(0, cut).trim();
+  }
+  if (!rest) return null;
+  return { title: head, rest };
+}
 const gtSkip = t => /^welcome\d/.test(t.id) || t.list === 'gs' || !!t.ce; // the built-in Getting started tips stay on this app
 function gtApply(t, g, kids, flat, keep) {
   t.title = g.title || t.title;
-  const gn = g.notes || '';
+  let gn = g.notes || '';
+  const ks = isKeepG(g) ? keepSplit(g.title) : null;
+  if (ks) { t.title = ks.title; gn = ks.rest + (gn ? '\n\n' + gn : ''); }
   if (!(t.notes.length > 8000 && gn === t.notes.slice(0, 8000))) t.notes = gn;
   const d = g.due ? g.due.slice(0, 10) : '';
   if (d !== t.due) { t.due = d; if (!d) { t.time = ''; t.remind = null; } else if (t.remind == null) t.remind = db.prefs.remind ?? null; }
@@ -1542,6 +1560,7 @@ async function syncGTasks() {
       }
     }
     live.add(g.id);
+    if (!t.arch && !t.deleted && isKeepG(g)) { const ks = keepSplit(t.title); if (ks) { t.title = ks.title; t.notes = ks.rest + (t.notes ? '\n\n' + t.notes : ''); t.updated = Date.now(); changed = true; if (map[t.id]) map[t.id].lu = t.updated; } } // existing long Keep titles are split here once; the Google task and the Keep note are left as they are
     if (!t.arch && !t.deleted && gLinks(t, g)) changed = true; // Keep / email links (read-only); no timestamp bump, so nothing is written back to Google
     if (t.arch) continue; // archived here: leave the Google task exactly as it is, no more syncing
     if (t.deleted) { // deleted here -> delete there
