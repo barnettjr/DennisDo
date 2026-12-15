@@ -128,3 +128,7 @@ The sidebar, phone tab bar and Lists page use the same line icons (search, dashb
 The quick-add icons (smart add, paste many, email), the sync pill and the light/dark button use the same line icons. The icons inside the quick-add box hide while you're typing there and come back when you click away.
 
 **Google Keep notes.** A Google Task that carries a Keep link and has a long title (a whole note) is shown with a short first part as its title (the first line, or the first sentence or about 70 characters), and the rest goes into the notes. Tasks that already came in are split the next time they sync. This is applied here only: the Google task and the Keep note are left as they are unless you edit that task here.
+
+Keep links are protected: a Keep-linked task is never rewritten on Google just because it was split or has no sync record yet, and if Google stops returning the Keep link for a task the app keeps the link it already has.
+
+**Links stay.** Links brought in from Google (Keep notes, emails) are added to the task and stay, even if Google later stops returning them, and they sync between your devices through Drive. Links typed into the notes stay as long as the text is there. The only way a link goes away is the × next to it in the task panel, which asks you to confirm first. A removed Google link isn't added back by the next sync. Removing a link doesn't change the Google task or the Keep note.

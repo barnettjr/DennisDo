@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.15-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.15-c'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -32,10 +32,10 @@ function taskLinks(t) {
   const seen = new Set(), out = [];
   const add = (u, src) => { u = u.replace(/(?:[.,;:!?)\]]|&quot;|&#39;)+$/, ''); if (!/^https?:/i.test(u)) u = 'https://' + u; if (seen.has(u)) return; seen.add(u); out.push({ url: u, label: linkLabel(u), src }); };
   if (t.meeting && t.meeting.link) add(t.meeting.link, 'join');
-  [[t.title, ''], [t.notes, ''], ...(t.steps || []).map(x => [x.t, ''])].forEach(([txt]) => (String(txt || '').match(/https?:\/\/[^\s<>"]+|www\.[^\s<>"]+/gi) || []).forEach(u => add(u)));
+  [[t.title, 't'], [t.notes, 'n'], ...(t.steps || []).map(x => [x.t, 's'])].forEach(([txt, sr]) => (String(txt || '').match(/https?:\/\/[^\s<>"]+|www\.[^\s<>"]+/gi) || []).forEach(u => add(u, sr)));
   return out;
 }
-const linksHTML = ls => ls.map(l => `<div class="lrow"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}"><b>${esc(l.src === 'join' ? 'Join · ' + l.label : l.label)}</b><span>${esc(shortUrl(l.url, 70))}</span></a><button class="btn sm" data-copy="${esc(l.url)}" title="Copy link">Copy</button></div>`).join('');
+const linksHTML = ls => ls.map(l => `<div class="lrow"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}"><b>${esc(l.src === 'join' ? 'Join · ' + l.label : l.label)}</b><span>${esc(shortUrl(l.url, 70))}</span></a><button class="btn sm" data-copy="${esc(l.url)}" title="Copy link">Copy</button>${l.src === 'n' ? `<button class="lkx" data-rmnote="${esc(l.url)}" title="Remove this link from the notes" aria-label="Remove link">×</button>` : ''}</div>`).join('');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /* line icons (inline SVG, take the surrounding text colour) */
 const ICP = {
@@ -270,7 +270,7 @@ function taskRow(t, opts = {}) {
 }
 /* links Google attaches to a task (a Keep note, an email, a chat message…) — read-only, shown as chips */
 const lkInfo = l => { const ty = l.type || 'generic'; if (ty === 'keep_note') return [IC('note'), 'Keep note']; if (ty === 'email') return [IC('mail'), 'Email']; if (ty === 'chat_message') return [IC('chat'), 'Chat message']; let h = ''; try { h = new URL(l.u).hostname.replace(/^www\./, ''); } catch (e) {} return [IC('link'), l.d || h || 'Link']; };
-const linkChips = (t, big) => (t.links || []).filter(l => l && /^https?:\/\//i.test(l.u)).map(l => { const [i, n] = lkInfo(l); return `<a class="lk ${big ? 'big' : ''}" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer" title="${esc(l.d || n)}">${i} ${big ? 'Open ' + esc(n) : esc(n)}</a>`; }).join('');
+const linkChips = (t, big) => (t.links || []).filter(l => l && /^https?:\/\//i.test(l.u)).map(l => { const [i, n] = lkInfo(l); const a = `<a class="lk ${big ? 'big' : ''}" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer" title="${esc(l.d || n)}">${i} ${big ? 'Open ' + esc(n) : esc(n)}</a>`; return big ? `<span class="lkw">${a}<button class="lkx" data-rmlink="${esc(l.u)}" title="Remove this link" aria-label="Remove link">×</button></span>` : a; }).join('');
 const group = (title, arr, cls = '') => arr.length ? `<div class="grp ${cls}">${title} · ${arr.length}</div><div class="card tg">${arr.map(t => taskRow(t)).join('')}</div>` : '';
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.time || '').localeCompare(b.time || '') || b.priority - a.priority || a.created - b.created;
 
@@ -871,6 +871,19 @@ function autosize(ta, min = 84) { if (!ta) return; ta.style.height = 'auto'; ta.
 function openTask(id) { const tt = byId(id); if (!tt || tt.deleted) return; openId = id; $('#drawer').hidden = false; renderDrawer(); }
 let syncPending = false; // a background sync that waited because a task was open
 function closeDrawer() { openId = null; $('#drawer').hidden = true; if (syncPending) { syncPending = false; scheduleSync(); } }
+function rmNoteLink(t, url) {
+  if (!confirm(`Remove this link from the notes?\n\n${shortUrl(url, 80)}\n\nThe link text is deleted from the notes on all your devices.`)) return;
+  const norm = u => { u = u.replace(/(?:[.,;:!?)\]]|&quot;|&#39;)+$/, ''); return /^https?:/i.test(u) ? u : 'https://' + u; };
+  t.notes = String(t.notes || '').replace(/https?:\/\/[^\s<>"]+|www\.[^\s<>"]+/gi, m => norm(m) === url ? '' : m).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  touch(t); persist(); renderNav(); renderView(); scheduleSync(); renderDrawer();
+}
+function rmStoredLink(t, url) {
+  const l = (t.links || []).find(x => x.u === url); if (!l) return;
+  if (!confirm(`Remove this link?\n\n${lkInfo(l)[1]}\n${shortUrl(url, 80)}\n\nIt is removed from this task on all your devices and won't come back.`)) return;
+  t.links = t.links.filter(x => x.u !== url); if (!t.links.length) delete t.links;
+  t.nolinks = [...new Set([...(t.nolinks || []), url])];
+  touch(t); gtHold(t); persist(); renderNav(); renderView(); scheduleSync(); renderDrawer();
+}
 function renderDrawer() {
   const t = byId(openId), el = $('#drawer');
   if (!t || t.deleted) { closeDrawer(); return; }
@@ -906,7 +919,7 @@ function renderDrawer() {
     const showView = () => { const lk = linkify(nt.value); if (lk.includes('<a ')) { nv.innerHTML = lk; nv.hidden = false; nt.hidden = true; return true; } return false; };
     const ld = $('#f-links', el);
     const fillLinks = () => { const ls = taskLinks({ ...t, notes: nt.value }); ld.hidden = !ls.length; if (!ls.length) return; $('summary', ld).textContent = `🔗 Links (${ls.length})`; $('.linklist', ld).innerHTML = linksHTML(ls); if (!ld.dataset.init) { ld.open = ls.length <= 3; ld.dataset.init = 1; } };
-    ld.onclick = e => { const b = e.target.closest('[data-copy]'); if (b) { e.preventDefault(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Link copied'), () => toast('Couldn’t copy — long-press the link instead')); } };
+    ld.onclick = e => { const x = e.target.closest('[data-rmnote]'); if (x) { e.preventDefault(); rmNoteLink(t, x.dataset.rmnote); return; } const b = e.target.closest('[data-copy]'); if (b) { e.preventDefault(); navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Link copied'), () => toast('Couldn’t copy — long-press the link instead')); } };
     fillLinks(); let lt; nt.addEventListener('input', () => { clearTimeout(lt); lt = setTimeout(fillLinks, 400); });
     showView();
     nv.onclick = e => { if (e.target.closest('a') || nt.disabled) return; nv.hidden = true; nt.hidden = false; autosize(nt); nt.focus(); };
@@ -1455,7 +1468,12 @@ function gtApply(t, g, kids, flat, keep) {
   if (JSON.stringify(steps) !== JSON.stringify(t.steps)) t.steps = steps;
   touch(t);
 }
-const gLinks = (t, g) => { const L = (g.links || []).filter(x => x && /^https?:\/\//i.test(x.link || '')).map(x => ({ type: x.type || 'generic', d: String(x.description || '').slice(0, 120), u: x.link })); if (JSON.stringify(L) === JSON.stringify(t.links || [])) return false; if (L.length) t.links = L; else delete t.links; return true; };
+const gLinkList = g => (g.links || []).filter(x => x && /^https?:\/\//i.test(x.link || '')).map(x => ({ type: x.type || 'generic', d: String(x.description || '').slice(0, 120), u: x.link }));
+/* Links that come from Google are added to the task and stay: Google dropping one later never removes it. Only the X on the link does, and a removed link isn't added back. */
+const gLinks = (t, g) => { const L = gLinkList(g), have = new Set((t.links || []).map(x => x.u)), gone = new Set(t.nolinks || []); const add = L.filter(x => !have.has(x.u) && !gone.has(x.u)); if (!add.length) return false; t.links = (t.links || []).concat(add); return true; };
+const gHasLinks = g => gLinkList(g).length > 0;
+/* a change made only to links must reach Drive but not be written back to the Google task */
+function gtHold(t) { try { const m = JSON.parse(LSX.getItem(LS_GT) || '{}'); if (m[t.id]) { m[t.id].lu = t.updated; LSX.setItem(LS_GT, JSON.stringify(m)); } } catch {} }
 async function syncGTasks() {
   const map = jget(LS_GT, {}); const ns = map.__ns || (map.__ns = {}); const noSteps = t => !!t.repeat || !!ns[t.id]; // Google refuses subtasks under a repeating task
   const now = Date.now(), recent = now - 30 * DAY, MAXW = 90;
@@ -1560,8 +1578,8 @@ async function syncGTasks() {
       }
     }
     live.add(g.id);
-    if (!t.arch && !t.deleted && isKeepG(g)) { const ks = keepSplit(t.title); if (ks) { t.title = ks.title; t.notes = ks.rest + (t.notes ? '\n\n' + t.notes : ''); t.updated = Date.now(); changed = true; if (map[t.id]) map[t.id].lu = t.updated; } } // existing long Keep titles are split here once; the Google task and the Keep note are left as they are
-    if (!t.arch && !t.deleted && gLinks(t, g)) changed = true; // Keep / email links (read-only); no timestamp bump, so nothing is written back to Google
+    if (!t.arch && !t.deleted && isKeepG(g)) { const ks = keepSplit(t.title); if (ks) { t.title = ks.title; t.notes = ks.rest + (t.notes ? '\n\n' + t.notes : ''); t.updated = Date.now(); changed = true; map[t.id] = Object.assign({ gu: stampOf(g), gl: gl.gl }, map[t.id], { lu: t.updated }); } } // existing long Keep titles are split here once; the Google task and the Keep note are left as they are
+    if (!t.arch && !t.deleted && gLinks(t, g)) { t.updated = Date.now(); if (map[t.id]) map[t.id].lu = t.updated; changed = true; } // Keep / email links (read-only); no timestamp bump, so nothing is written back to Google
     if (t.arch) continue; // archived here: leave the Google task exactly as it is, no more syncing
     if (t.deleted) { // deleted here -> delete there
       if (writes < MAXW) { await w('DELETE', `/lists/${gl.gl}/tasks/${g.id}`); map[t.id] = { gu: 0, lu: t.updated, gl: gl.gl }; } else held++;
@@ -1579,6 +1597,7 @@ async function syncGTasks() {
       const gch = gs !== e.gu, lch = t.updated > e.lu;
       win = gch && lch ? (gs > t.updated ? 'g' : 'l') : gch ? 'g' : lch ? 'l' : '';
     }
+    if (win === 'l' && (isKeepG(g) || gHasLinks(g)) && (!e || first)) win = ''; // no sync record yet for a Keep-linked task: don't overwrite it on Google (an edit there can drop the Keep link)
     if (win === 'g') { gtApply(t, g, kidsOf.get(g.id) || [], flatG, noSteps(t)); map[t.id] = { gu: gs, lu: t.updated, gl: gl.gl }; changed = true; }
     else if (win === 'l') {
       if (writes >= MAXW) { held++; continue; }
@@ -1750,6 +1769,7 @@ document.addEventListener('click', e => {
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); if (go.dataset.go === 'settings') { if (t.closest('.sync')) setSection('sync', true); else setOpen = false; } navTo(go.dataset.go); return; }
   if (t.closest('a.lk')) { e.stopPropagation(); return; } // links to Keep / email open in a new tab without opening the task
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
+  const rl = t.closest('[data-rmlink]'); if (rl) { e.preventDefault(); e.stopPropagation(); const tk = byId(openId); if (tk) rmStoredLink(tk, rl.dataset.rmlink); return; }
   const ar = t.closest('[data-act=archiveDone],[data-act=arcsync],[data-act=arcmore],[data-act=arctab],[data-act=arccopy],[data-act=mtgtog],[data-act=evtog],[data-act=tkprev],[data-act=tknext]');
   if (ar) { const a = ar.dataset.act;
     if (a === 'arcmore') { arcMax += 100; renderView(); }
