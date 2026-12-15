@@ -124,3 +124,5 @@ Notes: the script only copies events into Google Calendar, and DennisDo only rea
 **Icons.** The emoji have been replaced by simple line icons that follow the surrounding colour: people for meetings, calendar-with-dot for events, calendar, clock, bell, pin, person, link, mail, note, sun and star elsewhere. Show/hide event details uses an eye / eye-with-slash icon.
 
 The sidebar, phone tab bar and Lists page use the same line icons (search, dashboard, sun, star, calendar, list, check, archive, report, clock, cog, plus).
+
+The quick-add icons (smart add, paste many, email), the sync pill and the light/dark button use the same line icons. The icons inside the quick-add box hide while you're typing there and come back when you click away.

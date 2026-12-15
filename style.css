@@ -513,3 +513,8 @@ a.lk.big{font-size:14px;line-height:30px;padding:0 14px;margin:2px 6px 2px 0}
 #tabs button b{display:flex;line-height:0}
 #tabs button b .ic{width:21px;height:21px;vertical-align:middle}
 .lcard .ic{width:17px;height:17px}
+#qawrap.typing .ibtn{display:none}
+.ibtn{display:inline-flex;align-items:center;justify-content:center}
+.themebtn .ic,#sync .ic{width:18px;height:18px;vertical-align:middle}
+.themebtn{display:inline-grid;place-items:center}
+#sync .si{display:inline-flex}

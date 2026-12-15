@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.14-k'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.14-l'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -59,6 +59,15 @@ const ICP = {
   rep: '<path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M15 3v6h6"/><path d="M8 13h8M8 17h8"/>',
   cog: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  sparkles: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/>',
+  listplus: '<path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+  cloudok: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><path d="m9 13 2 2 4-4"/>',
+  cloudoff: '<path d="m2 2 20 20"/><path d="M5.78 5.78A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.31-.2"/><path d="M21.53 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7 7 0 0 0 10 5"/>',
+  cloudbad: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><path d="M12 9v4M12 16h.01"/>',
+  refresh: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  contrast: '<circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12z"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12"/><circle cx="12" cy="12" r="3"/>',
   eyeoff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="M2 2l20 20"/>'
@@ -1332,7 +1341,7 @@ async function syncNow(interactive = false) {
 function scheduleSync() { clearTimeout(syncTimer); if (settings.gConnected) syncTimer = setTimeout(() => syncNow(false), 2500); }
 function renderSync(err) {
   const b = $('#sync'); if (!b) return;
-  const set = (cls, text, title) => { b.className = 'chip ' + cls; b.innerHTML = '<span class="si">☁</span><span class="sl"> ' + esc(text) + '</span>'; b.title = title || text; b.setAttribute('aria-label', title || text); };
+  const set = (cls, text, title) => { b.className = 'chip ' + cls; b.innerHTML = '<span class="si">' + IC(cls === 'busy' ? 'refresh' : cls === 'ok' ? 'cloudok' : cls === 'bad' ? 'cloudbad' : 'cloudoff') + '</span><span class="sl"> ' + esc(text) + '</span>'; b.title = title || text; b.setAttribute('aria-label', title || text); };
   if (!settings.clientId || !settings.gConnected) return set('', 'Not syncing', 'Not syncing — tap to set up Google sync');
   if (syncing) return set('busy', 'Syncing…');
   if (syncMsg === 'error') return set('bad', 'Tap to reconnect', 'Sync stopped — tap to reconnect' + (err ? ' (' + err + ')' : ''));
@@ -1791,6 +1800,8 @@ document.addEventListener('keydown', e => {
   else if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { e.preventDefault(); $('#qa').focus(); }
 });
 const qa = $('#qa');
+qa.addEventListener('focus', () => $('#qawrap').classList.add('typing'));
+qa.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== qa) $('#qawrap').classList.remove('typing'); }, 120));
 qa.addEventListener('keydown', e => {
   if (e.key === 'Enter' && qa.value.trim()) {
     const v = qa.value.trim();
@@ -1843,7 +1854,7 @@ function applyTheme() {
     const h = 'https://fonts.googleapis.com/css2?' + STYLE_FONTS[st] + '&display=swap'; if (l.getAttribute('href') !== h) l.setAttribute('href', h);
   }
   const c = STYLES[st][dark ? 3 : 2], mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = st === 'classic' ? (dark ? '#0f1115' : '#2563eb') : c[1];
-  const b = $('#theme'); if (b) { b.textContent = THEMES[th][0]; b.title = 'Light / dark: ' + THEMES[th][1] + ' — tap to change'; }
+  const b = $('#theme'); if (b) { b.innerHTML = IC({ auto: 'contrast', light: 'sun', dark: 'moon' }[th], 'big'); b.title = 'Light / dark: ' + THEMES[th][1] + ' — tap to change'; }
 }
 $('#theme').onclick = () => { const o = ['auto', 'light', 'dark']; settings.theme = o[(o.indexOf(settings.theme) + 1) % 3]; saveSettings(); applyTheme(); toast('Theme: ' + THEMES[settings.theme][1]); };
 if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
