@@ -526,3 +526,16 @@ a.lk.big{font-size:14px;line-height:30px;padding:0 14px;margin:2px 6px 2px 0}
 a.nav,a.lcard{text-decoration:none;color:inherit;box-sizing:border-box}
 a.nav .n .ic{width:14px;height:14px;opacity:.7;vertical-align:middle}
 a.lcard{display:block}
+/* US time zones strip */
+:root{--zh:0px}
+:root.zones-on{--zh:calc(22px + env(safe-area-inset-bottom))}
+#zones{position:fixed;left:0;right:0;bottom:0;height:var(--zh);padding:0 max(8px,env(safe-area-inset-left)) env(safe-area-inset-bottom) max(8px,env(safe-area-inset-right));box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:18px;font-size:11.5px;line-height:1;background:var(--card);color:var(--mute);border-top:1px solid var(--line);z-index:30;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+#zones[hidden]{display:none}
+#zones .zn b{font-weight:600;font-size:10.5px;letter-spacing:.02em}
+#zones .zn.me{color:var(--brand);font-weight:600}
+#zones sup{font-size:8px;margin-left:1px}
+:root.zones-on #app{height:calc(100% - var(--zh));height:calc(100dvh - var(--zh))}
+:root.zones-on #drawer{bottom:var(--zh)}
+:root.zones-on #toast{bottom:calc(90px + var(--zh))}
+@media(max-width:760px){#zones{gap:0;justify-content:space-around;font-size:11px}:root.zones-on #toast{bottom:calc(80px + var(--zh))}:root.zones-on #tabs{padding-bottom:0}}
+@media print{#zones{display:none!important}}

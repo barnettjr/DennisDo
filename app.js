@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.15-d'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.15-e'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -1163,7 +1163,7 @@ function appearanceCard() {
     <div class="grp" style="margin-top:0">Style <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· syncs to all your devices</span></div>
     <div class="stylegrid">${Object.keys(STYLES).map(id => `<button class="stylebtn ${id === cur ? 'on' : ''}" data-act="setstyle" data-id="${id}" aria-pressed="${id === cur}">${sw(id)}<b>${STYLES[id][0]}${id === cur ? ' ✓' : ''}</b><span class="d">${STYLES[id][1]}</span></button>`).join('')}</div>
     <div class="grp">Work and personal colours <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· syncs to all your devices</span></div>
-    <div class="kset"><label><input type="color" id="k-work" value="${kindColor('w')}"><span>Work</span></label><label><input type="color" id="k-pers" value="${kindColor('p')}"><span>Personal</span></label><button class="btn sm" data-act="kreset">Reset</button></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-shade" ${shadeOn() ? 'checked' : ''}> Use shades of these colours for each list’s dot</label></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-hideev" ${hideEv() ? 'checked' : ''}> Hide personal event details on the dashboard</label></div>
+    <div class="kset"><label><input type="color" id="k-work" value="${kindColor('w')}"><span>Work</span></label><label><input type="color" id="k-pers" value="${kindColor('p')}"><span>Personal</span></label><button class="btn sm" data-act="kreset">Reset</button></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-shade" ${shadeOn() ? 'checked' : ''}> Use shades of these colours for each list’s dot</label></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-hideev" ${hideEv() ? 'checked' : ''}> Hide personal event details on the dashboard</label></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-zones" ${db.prefs.zones !== false ? 'checked' : ''}> Show the US time zones strip at the bottom of every screen</label></div>
     <p class="hint">The stripe on the left of every task. A task is Work when its list is included in the Weekly report and Personal when that box is unticked (set per list).</p>
     <div class="grp">Light or dark <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· this device only</span></div>
     <div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="${th === k ? 'on' : ''}" data-act="setmode" data-id="${k}">${n}</button>`).join('')}</div>
@@ -1223,6 +1223,7 @@ function viewSettings() {
 }
 function settingsChange(e) {
   const id = e.target.id;
+  if (id === 'k-zones') { db.prefs.zones = e.target.checked; db.prefs.updated = Date.now(); persist(); scheduleSync(); zonesRender(); return; }
   if (id === 'k-hideev') { db.prefs.hideEv = e.target.checked; db.prefs.updated = Date.now(); evShow.clear(); persist(); scheduleSync(); render(); return; }
   if (id === 'k-shade') { db.prefs.shades = e.target.checked; db.prefs.updated = Date.now(); persist(); scheduleSync(); render(); return; }
   if (id === 'k-work' || id === 'k-pers') { if (!HEX.test(e.target.value)) return; db.prefs[id === 'k-work' ? 'workColor' : 'persColor'] = e.target.value; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); toast((id === 'k-work' ? 'Work' : 'Personal') + ' colour saved'); return; }
@@ -1927,6 +1928,25 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
       .forEach((title, i) => db.tasks.push(newTask({ id: 'welcome' + i, title, list: 'gs', created: 1 + i, updated: 1 })));
     persist(); render();
   }
+/* ================= US time zones strip (always on, bottom of every screen) ================= */
+const US_ZONES = [['ET', 'America/New_York'], ['CT', 'America/Chicago'], ['MT', 'America/Denver'], ['PT', 'America/Los_Angeles']];
+function zonesRender() {
+  const el = $('#zones'); if (!el) return;
+  const on = db.prefs.zones !== false;
+  document.documentElement.classList.toggle('zones-on', on); el.hidden = !on;
+  if (!on) return;
+  const now = new Date(), off = z => { const p = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'longOffset' }).formatToParts(now).find(x => x.type === 'timeZoneName'); return p ? p.value : ''; };
+  const here = new Intl.DateTimeFormat('en-US', { timeZoneName: 'longOffset' }).formatToParts(now).find(x => x.type === 'timeZoneName');
+  const day = z => new Intl.DateTimeFormat('en-CA', { timeZone: z }).format(now), d0 = new Intl.DateTimeFormat('en-CA').format(now);
+  el.innerHTML = US_ZONES.map(([n, z]) => {
+    const t = new Intl.DateTimeFormat('en-US', { timeZone: z, hour: 'numeric', minute: '2-digit' }).format(now), dd = day(z);
+    const me = here && off(z) === here.value, nx = dd > d0 ? '+1' : dd < d0 ? '−1' : '';
+    return `<span class="zn ${me ? 'me' : ''}" title="${esc(z.replace('America/', '').replace('_', ' '))}"><b>${n}</b> ${t}${nx ? `<sup>${nx}</sup>` : ''}</span>`;
+  }).join('');
+}
+zonesRender();
+(function zTick() { setTimeout(() => { zonesRender(); zTick(); }, 60000 - (Date.now() % 60000) + 50); })();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) zonesRender(); });
   window.__dd = { get db() { return db; }, P, addTasks, merge };
 })();
 })();

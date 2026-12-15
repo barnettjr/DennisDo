@@ -134,3 +134,5 @@ Keep links are protected: a Keep-linked task is never rewritten on Google just b
 **Links stay.** Links brought in from Google (Keep notes, emails) are added to the task and stay, even if Google later stops returning them, and they sync between your devices through Drive. Links typed into the notes stay as long as the text is there. The only way a link goes away is the × next to it in the task panel, which asks you to confirm first. A removed Google link isn't added back by the next sync. Removing a link doesn't change the Google task or the Keep note.
 
 **Google Calendar link.** The sidebar (and the Lists page on a phone) has a Google Calendar entry under Availability that opens calendar.google.com in a new tab.
+
+**US time zones strip.** A thin strip at the very bottom of every screen (desktop and phone) shows the current time in Eastern, Central, Mountain and Pacific, with your own zone highlighted and +1 or −1 when the date differs. It ticks on the minute with no refresh and works offline. Turn it off in Settings → Personalization.
