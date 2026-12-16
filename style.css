@@ -540,11 +540,14 @@ a.lcard{display:block}
 @media print{#zones{display:none!important}}
 
 @media(max-width:760px){
-  /* on phones the strip is a row of the page grid, directly above the tab bar */
-  :root.zones-on{--zh:0px}
-  #zones{position:static;grid-row:2;height:18px;padding:0 8px;gap:0;justify-content:space-around;font-size:11px;border-top:1px solid var(--line);border-bottom:0}
-  #app{grid-template-rows:minmax(0,1fr) auto auto}
-  #tabs{grid-row:3}
-  :root.zones-on #toast{bottom:calc(98px + env(safe-area-inset-bottom))}
+  /* phones: the strip and the tab bar are pinned to the bottom of the screen and stay there, also while a task panel is open */
+  :root.zones-on{--zh:18px}
+  #tabs{position:fixed;left:0;right:0;bottom:0;z-index:40}
+  #zones{position:fixed;left:0;right:0;bottom:var(--tabh,56px);height:18px;padding:0 8px;gap:0;justify-content:space-around;font-size:11px;border-top:1px solid var(--line);border-bottom:0;z-index:40}
+  #app{grid-template-rows:minmax(0,1fr);padding-bottom:calc(var(--tabh,56px) + var(--zh));box-sizing:border-box}
+  :root.zones-on #app{height:100dvh}
+  #drawer,:root.zones-on #drawer{bottom:calc(var(--tabh,56px) + var(--zh))}
+  :root.zones-on #toast{bottom:calc(var(--tabh,56px) + var(--zh) + 16px)}
+}
 }
 :root:not([data-style=bold]):not([data-style=tabloid]) .t.kw,:root:not([data-style=bold]):not([data-style=tabloid]) .t.kp{padding-left:14px}

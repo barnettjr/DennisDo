@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.16-c'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.16-e'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -918,7 +918,7 @@ function renderDrawer() {
     <div class="fld"><label>List</label><select id="f-list">${listOpts(t.list)}</select><div class="hint dkind"><i></i>${kindName(kindOf(t))} · set by the list, change it in the list’s own settings</div></div></div>
   <div class="fld"><label>Tags (comma separated)</label><input id="f-tags" value="${esc(t.tags.join(', '))}"></div>
   <div class="fld"><label>Notes</label><div id="f-notesv" class="notesv" hidden></div><textarea id="f-notes">${esc(t.notes)}</textarea></div>
-  ${(t.links || []).some(l => l.type !== 'note') ? `<div class="fld"><label>Linked from Google</label><div class="lkrow">${linkChips(t, true)}</div></div>` : ''}
+  ${(() => { const cu = t.ce ? calLink(t) : (t.meeting && t.meeting.cal) || '', chips = linkChips(t, true); return cu || chips ? `<div class="fld"><label>Linked from Google</label><div class="lkrow">${cu ? `<a class="lk big" href="${esc(cu)}" target="_blank" rel="noopener noreferrer" title="Open this event in Google Calendar">${IC('cal')} Open Google Calendar event</a>` : ''}${chips}</div></div>` : ''; })()}
   <details class="linkbox" id="f-links" hidden><summary></summary><div class="linklist"></div></details>
   <div class="fld"><label>Steps</label><div id="steps">${t.steps.map((s, i) => `<div class="step ${s.done ? 'done' : ''}"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''}><input type="text" data-steptext="${i}" value="${esc(s.t)}"><button class="st" data-stepdel="${i}">✕</button></div>`).join('')}
     <div class="step"><span>＋</span><input type="text" id="f-newstep" placeholder="Add a step and press Enter"></div></div></div>
@@ -1958,8 +1958,8 @@ function zonesRender() {
     return `<span class="zn ${me ? 'me' : ''}" title="${esc(z.replace('America/', '').replace('_', ' '))}"><b>${n}</b> ${t}${nx ? `<sup>${nx}</sup>` : ''}</span>`;
   }).join('');
 }
-function zonesPlace() { const z = $('#zones'), app = $('#app'), tabs = $('#tabs'); if (!z || !app || !tabs) return; const mob = matchMedia('(max-width:760px)').matches; if (mob && z.parentNode !== app) app.insertBefore(z, tabs); else if (!mob && z.parentNode !== document.body) document.body.appendChild(z); }
-zonesPlace(); matchMedia('(max-width:760px)').addEventListener('change', zonesPlace);
+/* keep --tabh equal to the phone tab bar's height so the strip and panels can sit above it */
+(function tabH() { const t = $('#tabs'); if (!t) return; const set = () => document.documentElement.style.setProperty('--tabh', (t.offsetHeight || 0) + 'px'); set(); if (window.ResizeObserver) new ResizeObserver(set).observe(t); addEventListener('resize', set); })();
 zonesRender();
 (function zTick() { setTimeout(() => { zonesRender(); zTick(); }, 60000 - (Date.now() % 60000) + 50); })();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) zonesRender(); });

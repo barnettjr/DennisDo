@@ -137,8 +137,10 @@ Keep links are protected: a Keep-linked task is never rewritten on Google just b
 
 **US time zones strip.** A thin strip at the very bottom of every screen (desktop and phone) shows the current time in Eastern, Central, Mountain and Pacific, with your own zone highlighted and +1 or −1 when the date differs. It ticks on the minute with no refresh and works offline. Turn it off in Settings → Personalization.
 
-Links found in a task's notes, title or steps are now remembered on the task, so deleting the link text doesn't remove the link: it stays in the task's Links list until you click its × and confirm. Typing a removed link again brings it back. On a phone the time zones strip sits just above the bottom tab bar.
+Links found in a task's notes, title or steps are now remembered on the task, so deleting the link text doesn't remove the link: it stays in the task's Links list until you click its × and confirm. Typing a removed link again brings it back. On a phone the time zones strip and the tab bar are pinned to the bottom of the screen and stay there when a task panel is open.
 
 The time zones run west to east like a map (PT, MT, CT, ET), and the list cards no longer show a progress bar.
 
 **Theme is per device.** The visual style (Classic, Calm Paper, Editorial Ink and so on) and light/dark are stored on each device only and don't sync. Each device keeps the style it had; the first time you open this version a device adopts the style that had been synced before. Your Work and Personal colours still sync.
+
+Tasks that come from Google Calendar also get an Open Google Calendar event button in the Linked from Google section of the task panel (the link at the top stays).
