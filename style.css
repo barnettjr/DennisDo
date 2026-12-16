@@ -537,10 +537,13 @@ a.lcard{display:block}
 :root.zones-on #app{height:calc(100% - var(--zh));height:calc(100dvh - var(--zh))}
 :root.zones-on #drawer{bottom:var(--zh)}
 :root.zones-on #toast{bottom:calc(90px + var(--zh))}
-@media(max-width:760px){#zones{gap:0;justify-content:space-around;font-size:11px}:root.zones-on #toast{bottom:calc(80px + var(--zh))}:root.zones-on #tabs{padding-bottom:0}}
 @media print{#zones{display:none!important}}
 
 @media(max-width:760px){
-  :root.zones-on{--zh:max(18px,env(safe-area-inset-bottom))}
-  #zones{align-items:flex-start;padding-top:3px;padding-bottom:0}
+  /* on phones the strip is a row of the page grid, directly above the tab bar */
+  :root.zones-on{--zh:0px}
+  #zones{position:static;grid-row:2;height:18px;padding:0 8px;gap:0;justify-content:space-around;font-size:11px;border-top:1px solid var(--line);border-bottom:0}
+  #app{grid-template-rows:minmax(0,1fr) auto auto}
+  #tabs{grid-row:3}
+  :root.zones-on #toast{bottom:calc(98px + env(safe-area-inset-bottom))}
 }

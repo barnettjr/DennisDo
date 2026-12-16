@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.15-f'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.16-a'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -720,7 +720,7 @@ function afterRender() { if (searchFocusPending && route()[0] === 'search') { se
 /* lists grouped into Work (included in the Weekly report) and Personal, each section carries its stripe colour */
 function listCard(l) {
   const all = live().filter(t => t.list === l.id), o = all.filter(t => !t.done).length, pc = all.length ? Math.round((all.length - o) / all.length * 100) : 0;
-  return `<button class="lcard" data-go="list/${l.id}"><div class="row" style="justify-content:space-between"><span><span style="color:${lcol(l)}">●</span> ${esc(l.name)}</span><span class="hint">${o} open</span></div><div class="bar"><i style="width:${pc}%;background:${lcol(l)}"></i></div></button>`;
+  return `<button class="lcard" data-go="list/${l.id}"><div class="row" style="justify-content:space-between"><span><span style="color:${lcol(l)}">●</span> ${esc(l.name)}</span><span class="hint">${o} open</span></div></button>`;
 }
 function listSections() {
   return [['w', lists().filter(l => !l.noReport)], ['p', lists().filter(l => l.noReport)]].filter(([, a]) => a.length)
@@ -1941,7 +1941,7 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
     persist(); render();
   }
 /* ================= US time zones strip (always on, bottom of every screen) ================= */
-const US_ZONES = [['ET', 'America/New_York'], ['CT', 'America/Chicago'], ['MT', 'America/Denver'], ['PT', 'America/Los_Angeles']];
+const US_ZONES = [['PT', 'America/Los_Angeles'], ['MT', 'America/Denver'], ['CT', 'America/Chicago'], ['ET', 'America/New_York']]; // west to east, like a map
 function zonesRender() {
   const el = $('#zones'); if (!el) return;
   const on = db.prefs.zones !== false;
@@ -1956,6 +1956,8 @@ function zonesRender() {
     return `<span class="zn ${me ? 'me' : ''}" title="${esc(z.replace('America/', '').replace('_', ' '))}"><b>${n}</b> ${t}${nx ? `<sup>${nx}</sup>` : ''}</span>`;
   }).join('');
 }
+function zonesPlace() { const z = $('#zones'), app = $('#app'), tabs = $('#tabs'); if (!z || !app || !tabs) return; const mob = matchMedia('(max-width:760px)').matches; if (mob && z.parentNode !== app) app.insertBefore(z, tabs); else if (!mob && z.parentNode !== document.body) document.body.appendChild(z); }
+zonesPlace(); matchMedia('(max-width:760px)').addEventListener('change', zonesPlace);
 zonesRender();
 (function zTick() { setTimeout(() => { zonesRender(); zTick(); }, 60000 - (Date.now() % 60000) + 50); })();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) zonesRender(); });
