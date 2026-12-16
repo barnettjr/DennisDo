@@ -140,3 +140,5 @@ Keep links are protected: a Keep-linked task is never rewritten on Google just b
 Links found in a task's notes, title or steps are now remembered on the task, so deleting the link text doesn't remove the link: it stays in the task's Links list until you click its × and confirm. Typing a removed link again brings it back. On a phone the time zones strip sits just above the bottom tab bar.
 
 The time zones run west to east like a map (PT, MT, CT, ET), and the list cards no longer show a progress bar.
+
+**Theme is per device.** The visual style (Classic, Calm Paper, Editorial Ink and so on) and light/dark are stored on each device only and don't sync. Each device keeps the style it had; the first time you open this version a device adopts the style that had been synced before. Your Work and Personal colours still sync.

@@ -547,3 +547,4 @@ a.lcard{display:block}
   #tabs{grid-row:3}
   :root.zones-on #toast{bottom:calc(98px + env(safe-area-inset-bottom))}
 }
+:root:not([data-style=bold]):not([data-style=tabloid]) .t.kw,:root:not([data-style=bold]):not([data-style=tabloid]) .t.kp{padding-left:14px}

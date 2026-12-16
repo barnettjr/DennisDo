@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.16-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.16-c'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -1823,7 +1823,7 @@ function doAct(a, id) {
   else if (a === 'mtab') { meetTab = id; renderView(); }
   else if (a === 'mprev') { meetOff--; renderView(); } else if (a === 'mnext') { meetOff++; renderView(); } else if (a === 'mthis') { meetOff = 0; renderView(); }
   else if (a === 'kreset') { db.prefs.workColor = DEF_PREFS.workColor; db.prefs.persColor = DEF_PREFS.persColor; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); renderView(); toast('Colours reset'); }
-  else if (a === 'setstyle') { if (!STYLES[id]) return; db.prefs.style = id; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); renderView(); renderNav(); toast('Style: ' + STYLES[id][0]); }
+  else if (a === 'setstyle') { if (!STYLES[id]) return; settings.style = id; saveSettings(); applyTheme(); renderView(); renderNav(); toast('Style: ' + STYLES[id][0]); }
   else if (a === 'setmode') { settings.theme = THEMES[id] ? id : 'auto'; saveSettings(); applyTheme(); renderView(); }
   else if (a === 'syncnow') syncNow(true);
   else if (a === 'cintoggle') {
@@ -1895,7 +1895,9 @@ const STYLES = {
   tabloid: ['The Times', 'Loud headlines, numbered stories', ['#fbfaf6', '#151515', '#ffffff', '#151515', '#b3261e'], ['#121212', '#000000', '#1b1b1b', '#f5f4ef', '#ff6b5e']]
 };
 const STYLE_FONTS = { paper: 'family=Fraunces:wght@600;700&family=Inter:wght@400;500;600;700', graphite: 'family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500', bold: 'family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700', editorial: 'family=Source+Serif+4:wght@600;700&family=Inter:wght@400;500;600;700', broadsheet: 'family=Playfair+Display:wght@700;900&family=Source+Serif+4:wght@400;600&family=Inter:wght@400;500;600;700', tabloid: 'family=Oswald:wght@600;700&family=Inter:wght@400;500;600;700' };
-const curStyle = () => (STYLES[db.prefs.style] ? db.prefs.style : 'classic');
+/* the visual style is kept per device (settings), not in the synced prefs; the first run on a device adopts whatever was synced before */
+if (settings.style === undefined) { settings.style = db.prefs.style || 'classic'; saveSettings(); }
+const curStyle = () => (STYLES[settings.style] ? settings.style : 'classic');
 const isDark = () => { const th = THEMES[settings.theme] ? settings.theme : 'auto'; return th === 'dark' || (th === 'auto' && !!window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); };
 function applyTheme() {
   const th = THEMES[settings.theme] ? settings.theme : 'auto', r = document.documentElement, st = curStyle(), dark = isDark();
