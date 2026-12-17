@@ -144,3 +144,7 @@ The time zones run west to east like a map (PT, MT, CT, ET), and the list cards 
 **Theme is per device.** The visual style (Classic, Calm Paper, Editorial Ink and so on) and light/dark are stored on each device only and don't sync. Each device keeps the style it had; the first time you open this version a device adopts the style that had been synced before. Your Work and Personal colours still sync.
 
 Tasks that come from Google Calendar also get an Open Google Calendar event button in the Linked from Google section of the task panel (the link at the top stays).
+
+
+### 2026.12.16-f
+Phone layout: the time strip is a normal row directly above the tab bar again (not position:fixed), so the bars can no longer vanish after the app resumes or the keyboard changes. Open task panels stop above both bars.

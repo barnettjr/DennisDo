@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.16-e'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.16-f'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -1959,7 +1959,7 @@ function zonesRender() {
   }).join('');
 }
 /* keep --tabh equal to the phone tab bar's height so the strip and panels can sit above it */
-(function tabH() { const t = $('#tabs'); if (!t) return; const set = () => document.documentElement.style.setProperty('--tabh', (t.offsetHeight || 0) + 'px'); set(); if (window.ResizeObserver) new ResizeObserver(set).observe(t); addEventListener('resize', set); })();
+(function tabH() { const t = $('#tabs'); if (!t) return; const set = () => document.documentElement.style.setProperty('--tabh', (t.offsetHeight || 0) + 'px'); set(); if (window.ResizeObserver) new ResizeObserver(set).observe(t); ['resize','orientationchange','pageshow','visibilitychange'].forEach(e => addEventListener(e, () => { set(); setTimeout(set, 300); })); })();
 zonesRender();
 (function zTick() { setTimeout(() => { zonesRender(); zTick(); }, 60000 - (Date.now() % 60000) + 50); })();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) zonesRender(); });
