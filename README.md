@@ -154,3 +154,6 @@ Personal tasks are masked on the dashboard (Focus, Important, Coming up, Needs s
 
 ### 2026.12.18-b
 Dashboard top redesigned: the big Sync card is replaced by a sync chip beside the greeting (one dot per service: Drive, Calendar, Tasks, Other calendars). On a failure the chip turns red and names the service; click it for the per-service list with the reason and a Retry/Sync now button. Stat tiles got small icons, the Overdue tile turns red when above zero, and long labels no longer spill out.
+
+### 2026.12.18-c
+The sync chip's dots are now service icons: drive (Google Drive), calendar (Google Calendar), check (Google Tasks), calendar with a circle (Other calendars). Green = fine, red = problem, grey while syncing or when a service is off. The same icons are used in the list that opens when you click the chip.

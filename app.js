@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.18-b'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.18-c'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -73,6 +73,8 @@ const ICP = {
   cloudok: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><path d="m9 13 2 2 4-4"/>',
   cloudoff: '<path d="m2 2 20 20"/><path d="M5.78 5.78A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.31-.2"/><path d="M21.53 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7 7 0 0 0 10 5"/>',
   cloudbad: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><path d="M12 9v4M12 16h.01"/>',
+  drive: '<path d="M12 10l-6 10l-3-5l6-10z"/><path d="M9 15h12l-3 5H6"/><path d="M15 15l-6-10h6l6 10z"/>',
+  calo: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><circle cx="12" cy="16" r="2.3"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
   refresh: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
@@ -758,12 +760,13 @@ let syncOpen = false; // dashboard sync popover
 function syncChip() {
   const ago = ms => { if (!ms) return 'never'; const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
   if (!settings.clientId || !settings.gConnected) return `<div class="schipw"><button class="schip off" data-go="settings"><span class="sdots"><i class="sd off"></i></span>Not syncing<span class="sgo">Set up sync</span></button></div>`;
-  const sv = [['Google Drive', 'Drive', true, settings.driveLast || settings.lastSync, settings.driveErr], ['Google Calendar', 'Calendar', !!settings.calendar, settings.calLast, settings.calErr], ['Google Tasks', 'Tasks', !!settings.gtasks, settings.gtLast, settings.gtErr]];
-  if (settings.calIn) sv.push(['Other calendars', 'Other calendars', true, settings.cinLast, settings.cinErr]);
+  const sv = [['Google Drive', 'Drive', true, settings.driveLast || settings.lastSync, settings.driveErr, 'drive'], ['Google Calendar', 'Calendar', !!settings.calendar, settings.calLast, settings.calErr, 'cal'], ['Google Tasks', 'Tasks', !!settings.gtasks, settings.gtLast, settings.gtErr, 'cdone']];
+  if (settings.calIn) sv.push(['Other calendars', 'Other calendars', true, settings.cinLast, settings.cinErr, 'calo']);
+  const sico = s => `<span class="sv ${syncing && !s[4] ? 'busy' : s[4] ? 'bad' : s[2] ? 'ok' : 'off'}" title="${esc(s[0])}">${IC(s[5])}</span>`;
   const errs = sv.filter(s => s[4]);
-  const dots = sv.map(s => `<i class="sd ${s[4] ? 'bad' : s[2] ? 'ok' : 'off'}" title="${esc(s[0])}"></i>`).join('');
+  const dots = sv.map(sico).join('');
   const txt = syncing ? 'Syncing…' : errs.length === 1 ? errs[0][1] + ' failed' : errs.length ? errs.length + ' sync problems' : 'Synced ' + ago(settings.lastSync);
-  const pop = syncOpen ? `<div class="spop card">${sv.map(s => `<div class="srow ${s[4] ? 'bad' : s[2] ? 'ok' : 'off'}" data-go="settings"><i class="sd ${s[4] ? 'bad' : s[2] ? 'ok' : 'off'}"></i><span class="sname">${s[0]}</span><span class="sinfo">${s[4] ? esc(s[4].length > 110 ? s[4].slice(0, 107) + '…' : s[4]) : s[2] ? (syncing ? 'syncing…' : ago(s[3])) : 'off'}</span></div>`).join('')}<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sm" data-act="syncnow" ${syncing ? 'disabled' : ''}>${syncing ? 'Syncing…' : errs.length ? 'Retry' : 'Sync now'}</button></div></div>` : '';
+  const pop = syncOpen ? `<div class="spop card">${sv.map(s => `<div class="srow ${s[4] ? 'bad' : s[2] ? 'ok' : 'off'}" data-go="settings">${sico(s)}<span class="sname">${s[0]}</span><span class="sinfo">${s[4] ? esc(s[4].length > 110 ? s[4].slice(0, 107) + '…' : s[4]) : s[2] ? (syncing ? 'syncing…' : ago(s[3])) : 'off'}</span></div>`).join('')}<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sm" data-act="syncnow" ${syncing ? 'disabled' : ''}>${syncing ? 'Syncing…' : errs.length ? 'Retry' : 'Sync now'}</button></div></div>` : '';
   return `<div class="schipw"><button class="schip ${errs.length && !syncing ? 'er' : ''}" data-act="synctog" aria-expanded="${syncOpen}"><span class="sdots">${dots}</span>${txt}${IC(syncing ? 'refresh' : 'refresh', syncing ? 'spin' : '')}</button>${pop}</div>`;
 }
 /* Needs scheduling: open tasks with no due date (calendar imports, meetings and no-report lists are left out) */
