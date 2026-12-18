@@ -550,3 +550,8 @@ a.lcard{display:block}
   :root.zones-on #toast{bottom:calc(var(--tabh,56px) + var(--zh) + 16px)}
 }
 :root:not([data-style=bold]):not([data-style=tabloid]) .t.kw,:root:not([data-style=bold]):not([data-style=tabloid]) .t.kp{padding-left:14px}
+
+.ptm{color:var(--mute);font-style:italic;letter-spacing:.01em}
+.ptb{flex:none;margin-left:auto}
+.day .ptb{padding:0 4px;vertical-align:middle}
+.ns .ptb{padding:0 4px}

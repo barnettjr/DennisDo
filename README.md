@@ -148,3 +148,6 @@ Tasks that come from Google Calendar also get an Open Google Calendar event butt
 
 ### 2026.12.16-f
 Phone layout: the time strip is a normal row directly above the tab bar again (not position:fixed), so the bars can no longer vanish after the app resumes or the keyboard changes. Open task panels stop above both bars.
+
+### 2026.12.18-a
+Personal tasks are masked on the dashboard (Focus, Important, Coming up, Needs scheduling) the same way personal events are: the title shows as "Personal task" with an eye button to reveal it. Uses the same Settings option as events (Hide personal details on the dashboard). Revealed items re-hide when you leave the dashboard. Task lists and the task panel are unchanged.

@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.16-f'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.18-a'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -271,12 +271,13 @@ function render() { applyTheme(); renderNav(); renderView(); renderSync(); if (o
 function taskRow(t, opts = {}) {
   const td = todayStr(), l = listById(t.list), od = t.due && t.due < td && !t.done;
   const steps = t.steps.length ? `<span>☑ ${t.steps.filter(s => s.done).length}/${t.steps.length}</span>` : '';
+  const mk = opts.dash && ptMask(t);
   const due = t.due ? `<span class="${od ? 'od' : t.due === td ? 'td' : ''}">${t.meeting ? IC(isEv(t) ? 'calev' : 'users') + ' ' : ''}${fmtDay(t.due)}${t.time ? ' · ' + fmtTime(t.time) : ''}</span>` : '';
   return `<div class="t k${kindOf(t)} ${t.done ? 'done' : ''} p${t.priority}" data-open="${t.id}">
     <button class="ck" data-done="${t.id}" aria-label="Complete">✓</button>
-    <div class="tb"><div class="ti">${opts.hl ? hl(t.title, opts.hl) : esc(t.title)}</div>${opts.snip ? `<div class="snip">${opts.snip}</div>` : ''}
-      <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : ''}${steps}${t.myDay && !opts.noDay ? '<span>' + IC('sun') + ' My Day</span>' : ''}${opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : ''}${t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? `<span>${IC('bell')}</span>` : ''}${linkChips(t)}</div></div>
-    <button class="st ${t.star ? 'on' : ''}" data-star="${t.id}" aria-label="Important">${t.star ? '★' : '☆'}</button></div>`;
+    <div class="tb"><div class="ti">${mk ? '<span class="ptm">Personal task</span>' : opts.hl ? hl(t.title, opts.hl) : esc(t.title)}</div>${opts.snip ? `<div class="snip">${opts.snip}</div>` : ''}
+      <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${mk ? '' : (t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : '') + steps}${t.myDay && !opts.noDay ? '<span>' + IC('sun') + ' My Day</span>' : ''}${mk ? '' : (opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : '') + t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? `<span>${IC('bell')}</span>` : ''}${mk ? '' : linkChips(t)}</div></div>
+    ${opts.dash ? ptBtn(t) : ''}<button class="st ${t.star ? 'on' : ''}" data-star="${t.id}" aria-label="Important">${t.star ? '★' : '☆'}</button></div>`;
 }
 /* links Google attaches to a task (a Keep note, an email, a chat message…) — read-only, shown as chips */
 const lkInfo = l => { const ty = l.type || 'generic'; if (ty === 'keep_note') return [IC('note'), 'Keep note']; if (ty === 'email') return [IC('mail'), 'Email']; if (ty === 'chat_message') return [IC('chat'), 'Chat message']; let h = ''; try { h = new URL(l.u).hostname.replace(/^www\./, ''); } catch (e) {} return [IC('link'), l.d || h || 'Link']; };
@@ -758,7 +759,7 @@ function undated() {
 function ageTxt(t) { if (!(t.created > 1e12)) return ''; const d = Math.floor((Date.now() - t.created) / DAY); return d < 1 ? 'new' : d < 100 ? d + 'd' : Math.floor(d / 7) + 'w'; }
 function schedCard(items) {
   const rows = items.slice(0, 5).map(t => { const l = listById(t.list) || {};
-    return `<div class="ns k${kindOf(t)}"><span class="nsd" style="background:${lcol(l) || 'var(--mute)'}" title="${esc(l.name || '')}"></span><a href="#" class="nst" data-open="${t.id}">${esc(t.title)}</a>${t.star ? '<span class="nsstar">★</span>' : ''}<span class="nsa" title="${ageTxt(t) ? 'Added ' + (ageTxt(t) === 'new' ? 'today' : ageTxt(t) + ' ago') : ''}">${ageTxt(t)}</span>` +
+    return `<div class="ns k${kindOf(t)}"><span class="nsd" style="background:${lcol(l) || 'var(--mute)'}" title="${esc(l.name || '')}"></span><a href="#" class="nst" data-open="${t.id}">${ptMask(t) ? '<span class="ptm">Personal task</span>' : esc(t.title)}</a>${ptBtn(t)}${t.star ? '<span class="nsstar">★</span>' : ''}<span class="nsa" title="${ageTxt(t) ? 'Added ' + (ageTxt(t) === 'new' ? 'today' : ageTxt(t) + ' ago') : ''}">${ageTxt(t)}</span>` +
       `<span class="nsq"><button class="btn sm" data-ns="${t.id}" data-when="0">Today</button><button class="btn sm" data-ns="${t.id}" data-when="1">Tmrw</button><label class="btn sm nspick" title="Pick a date">${IC('cal')}<input type="date" data-nspick="${t.id}" aria-label="Pick date"></label></span></div>`; }).join('');
   return `<div class="card nscard"><h3>Needs scheduling <span class="hint">${items.length}</span><button class="btn sm" data-go="unscheduled">See all</button></h3>${rows}${items.length > 5 ? `<div class="hint" style="padding-top:6px">Showing 5 of ${items.length}, oldest first</div>` : ''}</div>`;
 }
@@ -771,6 +772,9 @@ const mtgTime = t => { const st = new Date(t.meeting.start); return t.meeting.al
 const isEv = t => !!(t.meeting && kindOf(t) === 'p'); // events come from personal calendars; meetings from work ones
 let evShow = new Set(); // dashboard event details revealed this visit only
 const hideEv = () => db.prefs.hideEv !== false;
+const isPT = t => !t.meeting && !t.ce && kindOf(t) === 'p'; // plain personal task
+const ptMask = t => isPT(t) && hideEv() && !evShow.has('p' + t.id); // masked on the dashboard until revealed
+const ptBtn = t => isPT(t) && hideEv() ? `<button class="evb ptb" data-act="ptog" data-id="p${t.id}" aria-label="${ptMask(t) ? 'Show task' : 'Hide task'}" title="${ptMask(t) ? 'Show' : 'Hide'}">${IC(ptMask(t) ? 'eye' : 'eyeoff')}</button>` : '';
 const upMeetings = (ev) => live().filter(t => !t.done && t.meeting && t.meeting.start && isEv(t) === !!ev).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start));
 function mtgDayHTML(day, ms) {
   const open = mtgOpen.has(day), first = ms[0];
@@ -824,7 +828,7 @@ function viewDash() {
   const days = {}, mdays = {}, edays = {}; wk.filter(t => !t.meeting).forEach(t => (days[t.due] = days[t.due] || []).push(t));
   upMeetings().forEach(t => { const d = ymd(new Date(t.meeting.start)); if (d > td && d <= addDaysStr(td, 7)) (mdays[d] = mdays[d] || []).push(t); });
   upMeetings(true).forEach(t => { const d = ymd(new Date(t.meeting.start)); if (d > td && d <= addDaysStr(td, 7)) (edays[d] = edays[d] || []).push(t); });
-  const upcoming = [...new Set([...Object.keys(days), ...Object.keys(mdays), ...Object.keys(edays)])].sort().map(d => `<div class="day"><b>${fmtDay(d)}</b><div>${mdays[d] ? mtgDayHTML(d, mdays[d]) : ''}${edays[d] ? evDayHTML(d, edays[d]) : ''}${(days[d] || []).map(t => `<div><i class="kd k${kindOf(t)}"></i><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${t.meeting ? IC(isEv(t) ? 'calev' : 'users') + ' ' : ''}${esc(t.title)}</a> <span class="hint">${fmtTime(t.time)}</span></div>`).join('')}</div></div>`).join('');
+  const upcoming = [...new Set([...Object.keys(days), ...Object.keys(mdays), ...Object.keys(edays)])].sort().map(d => `<div class="day"><b>${fmtDay(d)}</b><div>${mdays[d] ? mtgDayHTML(d, mdays[d]) : ''}${edays[d] ? evDayHTML(d, edays[d]) : ''}${(days[d] || []).map(t => `<div><i class="kd k${kindOf(t)}"></i><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${t.meeting ? IC(isEv(t) ? 'calev' : 'users') + ' ' : ''}${ptMask(t) ? '<span class="ptm">Personal task</span>' : esc(t.title)}</a>${ptBtn(t)} <span class="hint">${fmtTime(t.time)}</span></div>`).join('')}</div></div>`).join('');
   const hist = []; for (let i = 13; i >= 0; i--) { const a = new Date(); a.setHours(0, 0, 0, 0); a.setDate(a.getDate() - i); const s = +a, e = s + DAY; hist.push([a, live().filter(t => t.done && t.doneAt >= s && t.doneAt < e).length]); }
   const mx = Math.max(1, ...hist.map(x => x[1]));
   return `<h2 class="vt">${greet}, ${esc(userName())}</h2><p class="sub">${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${overdue.length ? ` · <b style="color:var(--bad)">${overdue.length} overdue</b>` : ''}</p>
@@ -837,8 +841,8 @@ function viewDash() {
   </div>
   <div class="grid cols"><div class="grid">
     ${nextCard}
-    <div class="card"><h3>Focus <button class="btn sm" data-go="today">See all</button></h3>${focus.length ? `<div class="tg">${focus.map(t => taskRow(t, { noDay: true })).join('')}</div>` : '<div class="empty">All clear — nothing due today.</div>'}</div>
-    <div class="card"><h3><span>${IC('star')} Important</span> <button class="btn sm" data-go="important">See all</button></h3>${starred.length ? `<div class="tg">${starred.slice(0, 6).map(t => taskRow(t)).join('')}</div>${starred.length > 6 ? `<div class="hint" style="padding-top:8px">+${starred.length - 6} more</div>` : ''}` : '<div class="empty">Tap ☆ on any task to pin it here.</div>'}</div>
+    <div class="card"><h3>Focus <button class="btn sm" data-go="today">See all</button></h3>${focus.length ? `<div class="tg">${focus.map(t => taskRow(t, { noDay: true, dash: true })).join('')}</div>` : '<div class="empty">All clear — nothing due today.</div>'}</div>
+    <div class="card"><h3><span>${IC('star')} Important</span> <button class="btn sm" data-go="important">See all</button></h3>${starred.length ? `<div class="tg">${starred.slice(0, 6).map(t => taskRow(t, { dash: true })).join('')}</div>${starred.length > 6 ? `<div class="hint" style="padding-top:8px">+${starred.length - 6} more</div>` : ''}` : '<div class="empty">Tap ☆ on any task to pin it here.</div>'}</div>
     ${unsched.length ? schedCard(unsched) : ''}
   </div><div class="grid">
     <div class="card"><h3>Coming up</h3>${upcoming || '<div class="empty">Nothing in the next 7 days.</div>'}</div>
@@ -1783,6 +1787,7 @@ document.addEventListener('click', e => {
   if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); if (go.dataset.go === 'settings') { if (t.closest('.sync')) setSection('sync', true); else setOpen = false; } navTo(go.dataset.go); return; }
   if (t.closest('a.lk')) { e.stopPropagation(); return; } // links to Keep / email open in a new tab without opening the task
+  const pt = t.closest('[data-act=ptog]'); if (pt) { e.preventDefault(); e.stopPropagation(); const k = pt.dataset.id; evShow.has(k) ? evShow.delete(k) : evShow.add(k); renderView(); return; }
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
   const rl = t.closest('[data-rmlink]'); if (rl) { e.preventDefault(); e.stopPropagation(); const tk = byId(openId); if (tk) rmStoredLink(tk, rl.dataset.rmlink); return; }
   const ar = t.closest('[data-act=archiveDone],[data-act=arcsync],[data-act=arcmore],[data-act=arctab],[data-act=arccopy],[data-act=mtgtog],[data-act=evtog],[data-act=tkprev],[data-act=tknext]');
