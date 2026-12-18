@@ -157,3 +157,6 @@ Dashboard top redesigned: the big Sync card is replaced by a sync chip beside th
 
 ### 2026.12.18-c
 The sync chip's dots are now service icons: drive (Google Drive), calendar (Google Calendar), check (Google Tasks), calendar with a circle (Other calendars). Green = fine, red = problem, grey while syncing or when a service is off. The same icons are used in the list that opens when you click the chip.
+
+### 2026.12.18-d
+When everything is green the sync chip shows the time the last sync finished (for example 8:30 AM) instead of "Synced just now". Problems and the syncing state still show their own text.

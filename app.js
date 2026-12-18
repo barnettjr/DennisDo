@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.18-c'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.18-d'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -765,7 +765,7 @@ function syncChip() {
   const sico = s => `<span class="sv ${syncing && !s[4] ? 'busy' : s[4] ? 'bad' : s[2] ? 'ok' : 'off'}" title="${esc(s[0])}">${IC(s[5])}</span>`;
   const errs = sv.filter(s => s[4]);
   const dots = sv.map(sico).join('');
-  const txt = syncing ? 'Syncing…' : errs.length === 1 ? errs[0][1] + ' failed' : errs.length ? errs.length + ' sync problems' : 'Synced ' + ago(settings.lastSync);
+  const txt = syncing ? 'Syncing…' : errs.length === 1 ? errs[0][1] + ' failed' : errs.length ? errs.length + ' sync problems' : (settings.lastSync ? new Date(settings.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Not yet');
   const pop = syncOpen ? `<div class="spop card">${sv.map(s => `<div class="srow ${s[4] ? 'bad' : s[2] ? 'ok' : 'off'}" data-go="settings">${sico(s)}<span class="sname">${s[0]}</span><span class="sinfo">${s[4] ? esc(s[4].length > 110 ? s[4].slice(0, 107) + '…' : s[4]) : s[2] ? (syncing ? 'syncing…' : ago(s[3])) : 'off'}</span></div>`).join('')}<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sm" data-act="syncnow" ${syncing ? 'disabled' : ''}>${syncing ? 'Syncing…' : errs.length ? 'Retry' : 'Sync now'}</button></div></div>` : '';
   return `<div class="schipw"><button class="schip ${errs.length && !syncing ? 'er' : ''}" data-act="synctog" aria-expanded="${syncOpen}"><span class="sdots">${dots}</span>${txt}${IC(syncing ? 'refresh' : 'refresh', syncing ? 'spin' : '')}</button>${pop}</div>`;
 }
