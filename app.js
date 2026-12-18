@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.18-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.18-b'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -73,6 +73,7 @@ const ICP = {
   cloudok: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><path d="m9 13 2 2 4-4"/>',
   cloudoff: '<path d="m2 2 20 20"/><path d="M5.78 5.78A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.31-.2"/><path d="M21.53 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7 7 0 0 0 10 5"/>',
   cloudbad: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><path d="M12 9v4M12 16h.01"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
   refresh: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   contrast: '<circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12z"/>',
@@ -287,7 +288,7 @@ const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.time ||
 
 function renderView() {
   const [r, arg] = route(), td = todayStr(), view = $('#view'), open = live().filter(t => !t.done && !t.ce);
-  if (r !== 'dash') evShow.clear();
+  if (r !== 'dash') { evShow.clear(); syncOpen = false; }
   let h = '';
   if (r === 'search') {
     if ($('#sq')) { const sq = $('#sq'); if (sq.value !== q) sq.value = q; $('#sres').innerHTML = resultsHTML(); return; } // keep the input (and keyboard) alive on re-render
@@ -752,6 +753,19 @@ function syncCard() {
     ${row('Google Tasks', !!settings.gtasks, settings.gtLast, settings.gtErr)}
     ${settings.calIn ? row('Other calendars (in)', true, settings.cinLast, settings.cinErr) : ''}</div>`;
 }
+
+let syncOpen = false; // dashboard sync popover
+function syncChip() {
+  const ago = ms => { if (!ms) return 'never'; const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
+  if (!settings.clientId || !settings.gConnected) return `<div class="schipw"><button class="schip off" data-go="settings"><span class="sdots"><i class="sd off"></i></span>Not syncing<span class="sgo">Set up sync</span></button></div>`;
+  const sv = [['Google Drive', 'Drive', true, settings.driveLast || settings.lastSync, settings.driveErr], ['Google Calendar', 'Calendar', !!settings.calendar, settings.calLast, settings.calErr], ['Google Tasks', 'Tasks', !!settings.gtasks, settings.gtLast, settings.gtErr]];
+  if (settings.calIn) sv.push(['Other calendars', 'Other calendars', true, settings.cinLast, settings.cinErr]);
+  const errs = sv.filter(s => s[4]);
+  const dots = sv.map(s => `<i class="sd ${s[4] ? 'bad' : s[2] ? 'ok' : 'off'}" title="${esc(s[0])}"></i>`).join('');
+  const txt = syncing ? 'Syncing…' : errs.length === 1 ? errs[0][1] + ' failed' : errs.length ? errs.length + ' sync problems' : 'Synced ' + ago(settings.lastSync);
+  const pop = syncOpen ? `<div class="spop card">${sv.map(s => `<div class="srow ${s[4] ? 'bad' : s[2] ? 'ok' : 'off'}" data-go="settings"><i class="sd ${s[4] ? 'bad' : s[2] ? 'ok' : 'off'}"></i><span class="sname">${s[0]}</span><span class="sinfo">${s[4] ? esc(s[4].length > 110 ? s[4].slice(0, 107) + '…' : s[4]) : s[2] ? (syncing ? 'syncing…' : ago(s[3])) : 'off'}</span></div>`).join('')}<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sm" data-act="syncnow" ${syncing ? 'disabled' : ''}>${syncing ? 'Syncing…' : errs.length ? 'Retry' : 'Sync now'}</button></div></div>` : '';
+  return `<div class="schipw"><button class="schip ${errs.length && !syncing ? 'er' : ''}" data-act="synctog" aria-expanded="${syncOpen}"><span class="sdots">${dots}</span>${txt}${IC(syncing ? 'refresh' : 'refresh', syncing ? 'spin' : '')}</button>${pop}</div>`;
+}
 /* Needs scheduling: open tasks with no due date (calendar imports, meetings and no-report lists are left out) */
 function undated() {
   return live().filter(t => !t.done && !t.due && !t.ce && !t.meeting && !(listById(t.list) || {}).noReport).sort((a, b) => (a.created || 0) - (b.created || 0));
@@ -831,13 +845,12 @@ function viewDash() {
   const upcoming = [...new Set([...Object.keys(days), ...Object.keys(mdays), ...Object.keys(edays)])].sort().map(d => `<div class="day"><b>${fmtDay(d)}</b><div>${mdays[d] ? mtgDayHTML(d, mdays[d]) : ''}${edays[d] ? evDayHTML(d, edays[d]) : ''}${(days[d] || []).map(t => `<div><i class="kd k${kindOf(t)}"></i><a href="#" data-open="${t.id}" style="color:inherit;text-decoration:none">${t.meeting ? IC(isEv(t) ? 'calev' : 'users') + ' ' : ''}${ptMask(t) ? '<span class="ptm">Personal task</span>' : esc(t.title)}</a>${ptBtn(t)} <span class="hint">${fmtTime(t.time)}</span></div>`).join('')}</div></div>`).join('');
   const hist = []; for (let i = 13; i >= 0; i--) { const a = new Date(); a.setHours(0, 0, 0, 0); a.setDate(a.getDate() - i); const s = +a, e = s + DAY; hist.push([a, live().filter(t => t.done && t.doneAt >= s && t.doneAt < e).length]); }
   const mx = Math.max(1, ...hist.map(x => x[1]));
-  return `<h2 class="vt">${greet}, ${esc(userName())}</h2><p class="sub">${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${overdue.length ? ` · <b style="color:var(--bad)">${overdue.length} overdue</b>` : ''}</p>
-  ${syncCard()}
+  return `<div class="dhead"><div><h2 class="vt">${greet}, ${esc(userName())}</h2><p class="sub">${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${overdue.length ? ` · <b style="color:var(--bad)">${overdue.length} overdue</b>` : ''}</p></div>${syncChip()}</div>
   <div class="grid tiles">
-    <div class="card tile ${overdue.length ? 'bad' : ''}" data-go="today"><b>${overdue.length}</b><span>Overdue</span></div>
-    <div class="card tile" data-go="today"><b>${dueToday.length}</b><span>Due today</span></div>
-    <div class="card tile" data-go="planned"><b>${wk.length}</b><span>Next 7 days</span></div>
-    <div class="card tile ok" data-act="repweek"><b>${doneWeek}</b><span>Done this week</span></div>
+    <div class="card tile ${overdue.length ? 'bad' : ''}" data-go="today">${IC('alert')}<b>${overdue.length}</b><span>Overdue</span></div>
+    <div class="card tile" data-go="today">${IC('sun')}<b>${dueToday.length}</b><span>Due today</span></div>
+    <div class="card tile" data-go="planned">${IC('cal')}<b>${wk.length}</b><span>Next 7 days</span></div>
+    <div class="card tile ok" data-act="repweek">${IC('cdone')}<b>${doneWeek}</b><span>Done this week</span></div>
   </div>
   <div class="grid cols"><div class="grid">
     ${nextCard}
@@ -1787,6 +1800,8 @@ document.addEventListener('click', e => {
   if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); if (go.dataset.go === 'settings') { if (t.closest('.sync')) setSection('sync', true); else setOpen = false; } navTo(go.dataset.go); return; }
   if (t.closest('a.lk')) { e.stopPropagation(); return; } // links to Keep / email open in a new tab without opening the task
+  if (syncOpen && !t.closest('.schipw')) { syncOpen = false; if (route()[0] === 'dash') renderView(); }
+  const stg = t.closest('[data-act=synctog]'); if (stg) { e.preventDefault(); e.stopPropagation(); syncOpen = !syncOpen; renderView(); return; }
   const pt = t.closest('[data-act=ptog]'); if (pt) { e.preventDefault(); e.stopPropagation(); const k = pt.dataset.id; evShow.has(k) ? evShow.delete(k) : evShow.add(k); renderView(); return; }
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
   const rl = t.closest('[data-rmlink]'); if (rl) { e.preventDefault(); e.stopPropagation(); const tk = byId(openId); if (tk) rmStoredLink(tk, rl.dataset.rmlink); return; }
