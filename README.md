@@ -197,3 +197,6 @@ Phone: dashboard cards can no longer be pushed wider than the screen by a long p
 
 ### 2026.12.20-a
 Settings: the Backup tab is now **Data & backup** and starts with a **Storage** card showing how much space DennisDo uses on this device (tasks & settings, archive, offline app files) and in your Google Drive app folder. Counts only this app.
+
+### 2026.12.20-b
+Projects: New-project dialog cleaned up (segmented Type and Schedule controls, tidy list picker) and no lists are pre-checked. New **Continuous** schedule: an ongoing project with no dates, milestones or percentage, shown with a Continuous chip until you close it. Switch a project between dated and continuous from its Edit dialog or the health menu on the project page.

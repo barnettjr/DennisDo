@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.20-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.20-b'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -499,7 +499,7 @@ function repResults() {
 }
 function projArcRow(r) {
   const ms = r.ms || [], cm = (r.comments || []).slice().sort((x, y) => y.at - x.at);
-  return `<details class="card parc"><summary><b>${esc(r.name)}</b> <span class="hint">${r.kind === 'p' ? 'Personal' : 'Work'} · ${r.pct}% · archived ${esc(new Date(r.arch).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }))}</span></summary>
+  return `<details class="card parc"><summary><b>${esc(r.name)}</b> <span class="hint">${r.kind === 'p' ? 'Personal' : 'Work'} · ${r.cont ? 'Continuous' : r.pct + '%'} · archived ${esc(new Date(r.arch).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }))}</span></summary>
     <div class="hint">${r.start ? shortDay(r.start) : ''}${r.start && r.due ? ' to ' : ''}${r.due ? shortDay(r.due) : ''}${(r.lists || []).length ? ' · Lists: ' + esc(r.lists.join(', ')) : ''}</div>
     ${ms.length ? `<div class="grp">Milestones</div>${ms.map(m => `<div class="hint">${m.done ? '✓' : '○'} ${esc(m.name)}${m.done ? '' : ' — ' + msPct(m) + '%'}${m.due ? ' · ' + shortDay(m.due) : ''}</div>`).join('')}` : ''}
     ${cm.length ? `<div class="grp">Notes</div>${cm.map(n => `<div class="pnote"><div class="hint">${fmtStamp(n.at)}</div><div class="pnt">${esc(n.text)}</div></div>`).join('')}` : ''}
@@ -773,15 +773,16 @@ const shortDay = s => s ? dateOf(s).toLocaleDateString(undefined, { month: 'shor
 const msPct = m => m.done ? 100 : Math.max(0, Math.min(100, Math.round(+m.pct || 0)));
 const projPct = p => { const m = p.ms || []; return m.length ? Math.round(m.reduce((s, x) => s + msPct(x), 0) / m.length) : 0; };
 function projStats(p) {
-  const all = projTasks(p.id), open = all.filter(t => !t.done), td = todayStr(), ms = p.ms || [];
-  const pct = projPct(p), blocked = open.filter(t => t.status === 'blocked');
+  const all = projTasks(p.id), open = all.filter(t => !t.done), td = todayStr(), cont = !!p.cont, ms = cont ? [] : (p.ms || []);
+  const pct = cont ? 0 : projPct(p), blocked = open.filter(t => t.status === 'blocked');
   const msLate = ms.filter(m => !m.done && m.due && m.due < td);
   let h = 'ok';
-  if (msLate.length || (p.due && p.due < td && pct < 100)) h = 'risk';
+  if (!cont && (msLate.length || (p.due && p.due < td && pct < 100))) h = 'risk';
   if (p.health) h = p.health;
   const nextMs = ms.filter(m => !m.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'))[0];
-  return { all, open, pct, health: h, blocked, nextMs, msDone: ms.filter(m => m.done).length, msTotal: ms.length };
+  return { cont, all, open, pct, health: h, blocked, nextMs, msDone: ms.filter(m => m.done).length, msTotal: ms.length };
 }
+const contChip = '<span class="hp h-cont">Continuous</span>';
 const hpChip = h => `<span class="hp h-${h}">${HEALTH[h]}</span>`;
 const pbar = (pct, c) => `<span class="pbar"><i style="width:${pct}%;background:${c}"></i></span>`;
 const projChip = (t, opts = {}) => {
@@ -798,9 +799,9 @@ function projCard(p) {
   const eye = p.kind === 'p' && hideEv() ? `<button class="evb ptb" data-act="ptog" data-id="j${p.id}" aria-label="${m ? 'Show' : 'Hide'}">${IC(m ? 'eye' : 'eyeoff')}</button>` : '';
   const nm = m ? '<span class="ptm">Personal project</span>' : esc(p.name);
   return `<div class="pcard" style="--pc:${c}" data-go="project/${p.id}"><div class="pch"><b>${nm}</b>${eye}${m ? '' : hpChip(s.health)}</div>
-    <div class="hint">${p.kind === 'p' ? 'Personal' : 'Work'}${p.due && !m ? ' · due ' + shortDay(p.due) : ''}</div>
-    <div class="pbw">${pbar(s.pct, c)}<span class="hint">${s.pct}%</span></div>
-    <div class="hint">${s.msTotal ? s.msDone + ' of ' + s.msTotal + ' milestones' : 'No milestones yet'}${s.nextMs && !m ? ` · ${IC('flag')} ${esc(s.nextMs.name)}${s.nextMs.due ? ', ' + shortDay(s.nextMs.due) : ''}` : ''}</div></div>`;
+    <div class="hint">${p.kind === 'p' ? 'Personal' : 'Work'}${p.due && !m && !s.cont ? ' · due ' + shortDay(p.due) : ''}</div>
+    ${s.cont ? `<div class="pbw">${contChip}<span class="hint">Ongoing, no end date</span></div><div class="hint">${s.open.length} open task${s.open.length === 1 ? '' : 's'}</div></div>` : `<div class="pbw">${pbar(s.pct, c)}<span class="hint">${s.pct}%</span></div>
+    <div class="hint">${s.msTotal ? s.msDone + ' of ' + s.msTotal + ' milestones' : 'No milestones yet'}${s.nextMs && !m ? ` · ${IC('flag')} ${esc(s.nextMs.name)}${s.nextMs.due ? ', ' + shortDay(s.nextMs.due) : ''}` : ''}</div></div>`}`;
 }
 function viewProjects() {
   const all = projects(), act = all.filter(p => !p.done);
@@ -827,8 +828,8 @@ function msEditHTML(p) {
 function viewProject(id) {
   const p = projById(id); if (!p) return '<h2 class="vt">Project</h2><div class="empty">That project was deleted, archived or isn’t synced yet. <a href="#/projects">All projects</a></div>';
   const s = projStats(p), td = todayStr(), c = pcol(p), editing = msEdit === p.id;
-  const left = p.due ? Math.ceil((dateOf(p.due) - dateOf(td)) / DAY) : null;
-  const dates = [p.start ? shortDay(p.start) : '', p.due ? shortDay(p.due) : ''].filter(Boolean).join(' to ');
+  const left = p.due && !p.cont ? Math.ceil((dateOf(p.due) - dateOf(td)) / DAY) : null;
+  const dates = p.cont ? 'Continuous' : [p.start ? shortDay(p.start) : '', p.due ? shortDay(p.due) : ''].filter(Boolean).join(' to ');
   const ms = p.ms || [], nextId = (s.nextMs || {}).id;
   const grp = (title, arr, cls) => arr.length ? `<div class="grp ${cls || ''}">${title} · ${arr.length}</div><div class="card tg">${arr.map(t => taskRow(t, { noProj: true })).join('')}</div>` : '';
   const blocked = s.open.filter(t => t.status === 'blocked'), rest = s.open.filter(t => t.status !== 'blocked').sort(byDue);
@@ -837,10 +838,10 @@ function viewProject(id) {
   const notes = (p.comments || []).slice().sort((x, y) => y.at - x.at);
   return `<h2 class="vt" style="color:${c}">${esc(p.name)}</h2>
   <p class="sub">${p.kind === 'p' ? 'Personal' : 'Work'}${dates ? ' · ' + dates : ''}${left != null ? ` · ${left < 0 ? Math.abs(left) + ' days late' : left + ' days left'}` : ''}
-    <button class="btn sm" data-act="editproj" data-id="${p.id}">Edit</button> <button class="btn sm" data-act="doneproj" data-id="${p.id}">Mark complete</button> <button class="btn sm" data-act="copyproj" data-id="${p.id}">${IC('note')} Copy status</button></p>
-  <div class="card pov"><div class="pbw big">${pbar(s.pct, c)}<b>${s.pct}%</b><span class="hint">${s.msTotal ? s.msDone + ' of ' + s.msTotal + ' milestones done' : 'Add milestones to track progress'}</span>
-    <select id="p-health" data-id="${p.id}" class="hsel" aria-label="Health">${[['', 'Health: auto (' + HEALTH[s.health] + ')'], ['ok', 'On track'], ['risk', 'At risk'], ['blocked', 'Blocked']].map(([v, n]) => `<option value="${v}" ${(p.health || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-    ${editing ? msEditHTML(p) : `${ms.length ? `<div class="pms">${ms.map(m => `<div class="${m.done ? 'd' : m.id === nextId ? 'n' : ''}"><b>${esc(m.name)}</b><span>${m.done ? '✓ done' : msPct(m) + '%'}${m.due ? ' · ' + shortDay(m.due) : ''}</span></div>`).join('')}</div>` : ''}
+    <button class="btn sm" data-act="editproj" data-id="${p.id}">Edit</button> <button class="btn sm" data-act="doneproj" data-id="${p.id}">${p.cont ? 'Close project' : 'Mark complete'}</button> <button class="btn sm" data-act="copyproj" data-id="${p.id}">${IC('note')} Copy status</button></p>
+  <div class="card pov"><div class="pbw big">${s.cont ? `${contChip}<span class="hint">Ongoing. No percentage or milestones. Close it when it’s finished.</span>` : `${pbar(s.pct, c)}<b>${s.pct}%</b><span class="hint">${s.msTotal ? s.msDone + ' of ' + s.msTotal + ' milestones done' : 'Add milestones to track progress'}</span>`}
+    <select id="p-health" data-id="${p.id}" class="hsel" aria-label="Health">${[['', 'Health: auto (' + HEALTH[s.health] + ')'], ['ok', 'On track'], ['risk', 'At risk'], ['blocked', 'Blocked'], [s.cont ? 'dated' : 'cont', s.cont ? 'Switch to dated project' : 'Switch to Continuous']].map(([v, n]) => `<option value="${v}" ${(p.health || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    ${s.cont ? '' : editing ? msEditHTML(p) : `${ms.length ? `<div class="pms">${ms.map(m => `<div class="${m.done ? 'd' : m.id === nextId ? 'n' : ''}"><b>${esc(m.name)}</b><span>${m.done ? '✓ done' : msPct(m) + '%'}${m.due ? ' · ' + shortDay(m.due) : ''}</span></div>`).join('')}</div>` : ''}
     <div class="row padd" style="margin-bottom:0"><button class="btn sm" data-act="msedit" data-id="${p.id}">${ms.length ? 'Edit milestones' : '＋ Add milestones'}</button></div>`}</div>
   <div class="card pnotes"><h3>Notes</h3><textarea id="p-note" rows="3" placeholder="Add an update. It’s saved as a dated comment.">${esc(noteDraft)}</textarea>
     <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn pri sm" data-act="addnote" data-id="${p.id}">Add note</button></div>
@@ -854,8 +855,8 @@ function viewProject(id) {
   <div class="row padd"><button class="btn sm" data-act="pjnewlist" data-id="${p.id}">＋ New list in project</button>${free.length ? `<select id="p-addlist" data-id="${p.id}" class="hsel"><option value="">Add an existing list…</option>${free.map(l => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select>` : ''}</div>`;
 }
 function statusText(p, o) {
-  const s = projStats(p), ms = p.ms || [];
-  let t = `${p.name} — ${s.pct}% complete, ${HEALTH[s.health].toLowerCase()}${p.due ? ', due ' + shortDay(p.due) : ''}`;
+  const s = projStats(p), ms = p.cont ? [] : (p.ms || []);
+  let t = `${p.name} — ${s.cont ? 'continuous' : s.pct + '% complete'}, ${HEALTH[s.health].toLowerCase()}${p.due ? ', due ' + shortDay(p.due) : ''}`;
   if (o.ms && ms.length) t += '\nMilestones:\n' + ms.map(m => `  ${m.done ? '✓' : '○'} ${m.name}${m.done ? '' : ' — ' + msPct(m) + '%'}${m.due ? ' (' + shortDay(m.due) + ')' : ''}`).join('\n');
   const n = (p.comments || []).slice().sort((x, y) => y.at - x.at)[0];
   if (o.note && n) t += `\nLatest update (${new Date(n.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}): ${n.text}`;
@@ -866,12 +867,12 @@ function statusText(p, o) {
 function copyDialog(p) {
   const open = projStats(p).open.slice().sort(byDue), hasNote = (p.comments || []).length;
   const d = modal(`<h2>Copy status</h2>
-    <label class="hint pjchk"><input type="checkbox" id="cs-ms" checked> Milestones</label>
+    <label class="hint pjchk"><input type="checkbox" id="cs-ms" ${p.cont ? 'disabled' : 'checked'}> Milestones</label>
     <label class="hint pjchk"><input type="checkbox" id="cs-note" ${hasNote ? 'checked' : 'disabled'}> Latest note</label>
     ${open.length ? `<div class="hint" style="margin:8px 0 2px">Add tasks to the report</div><div class="cstasks">${open.map(t => `<label class="hint pjchk"><input type="checkbox" class="cs-t" value="${t.id}"> ${esc(t.title)}${t.due ? ' · ' + shortDay(t.due) : ''}</label>`).join('')}</div>` : ''}
     <textarea id="cs-prev" rows="9" readonly style="width:100%;margin-top:10px"></textarea>
     <div class="row" style="justify-content:flex-end"><button class="btn" id="cs-c">Close</button><button class="btn pri" id="cs-ok">Copy</button></div>`);
-  const upd = () => { $('#cs-prev', d).value = statusText(p, { ms: $('#cs-ms', d).checked, note: $('#cs-note', d).checked, tasks: [...d.querySelectorAll('.cs-t:checked')].map(x => x.value) }); };
+  const upd = () => { $('#cs-prev', d).value = statusText(p, { ms: $('#cs-ms', d).checked && !p.cont, note: $('#cs-note', d).checked, tasks: [...d.querySelectorAll('.cs-t:checked')].map(x => x.value) }); };
   d.addEventListener('change', upd); upd();
   $('#cs-c', d).onclick = () => d.close();
   $('#cs-ok', d).onclick = () => { const txt = $('#cs-prev', d).value; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => { toast('Status copied'); d.close(); }, () => { $('#cs-prev', d).select(); toast('Press Ctrl/Cmd+C to copy'); }); };
@@ -881,7 +882,7 @@ let projCache = [];
 async function archiveProject(p) {
   if (!ARC.ok) return toast('The archive isn’t available in this browser');
   const s = projStats(p), now = Date.now(), cp = x => JSON.parse(JSON.stringify(x));
-  const rec = { id: p.id, name: p.name, kind: p.kind, start: p.start || '', due: p.due || '', ms: cp(p.ms || []), comments: cp(p.comments || []), pct: s.pct, health: s.health, lists: projLists(p.id).map(l => l.name), tasks: s.all.map(t => ({ t: t.title, done: !!t.done, due: t.due })), arch: now, color: pcol(p) };
+  const rec = { id: p.id, name: p.name, kind: p.kind, start: p.start || '', due: p.due || '', ms: s.cont ? [] : cp(p.ms || []), comments: cp(p.comments || []), pct: s.cont ? null : s.pct, cont: s.cont, health: s.health, lists: projLists(p.id).map(l => l.name), tasks: s.all.map(t => ({ t: t.title, done: !!t.done, due: t.due })), arch: now, color: pcol(p) };
   await ARC.put([rec], 'projects');
   projCache = projCache.filter(x => x.id !== p.id).concat(rec);
   projLists(p.id).forEach(l => { l.project = ''; l.updated = now; });
@@ -895,7 +896,7 @@ function projectsCard() {
   return `<div class="card"><h3><span>${IC('proj')} Projects</span> <button class="btn sm" data-go="projects">See all</button></h3>${rows.map(([p, s]) => {
     const m = pMask(p), c = pcol(p), eye = p.kind === 'p' && hideEv() ? `<button class="evb ptb" data-act="ptog" data-id="j${p.id}" aria-label="${m ? 'Show' : 'Hide'}">${IC(m ? 'eye' : 'eyeoff')}</button>` : '';
     const nx = m || !dashPj.has(p.id) ? [] : s.open.slice().sort((a, b) => (a.status === 'blocked') - (b.status === 'blocked') || byDue(a, b)).slice(0, 2);
-    return `<div class="pjr"><div class="pjh" data-go="project/${p.id}" style="--pc:${c}">${m ? '' : `<button class="chv ${dashPj.has(p.id) ? 'open' : ''}" data-act="pjdtog" data-id="${p.id}" aria-label="${dashPj.has(p.id) ? 'Hide tasks' : 'Show tasks'}">${IC('chev')}</button>`}<b>${m ? '<span class="ptm">Personal project</span>' : esc(p.name)}</b>${eye}${pbar(s.pct, c)}<span class="hint">${s.pct}%</span>${m ? '' : hpChip(s.health)}</div>
+    return `<div class="pjr"><div class="pjh" data-go="project/${p.id}" style="--pc:${c}">${m ? '' : `<button class="chv ${dashPj.has(p.id) ? 'open' : ''}" data-act="pjdtog" data-id="${p.id}" aria-label="${dashPj.has(p.id) ? 'Hide tasks' : 'Show tasks'}">${IC('chev')}</button>`}<b>${m ? '<span class="ptm">Personal project</span>' : esc(p.name)}</b>${eye}${s.cont ? '' : pbar(s.pct, c) + `<span class="hint">${s.pct}%</span>`}${m ? '' : (s.cont ? contChip : '') + hpChip(s.health)}</div>
       ${nx.map(t => `<div class="pjt"><button class="ck" data-done="${t.id}" aria-label="Complete">✓</button><a href="#" data-open="${t.id}">${esc(t.title)}</a>${statusChip(t)}<span class="d ${t.due && t.due < todayStr() ? 'od' : t.due === todayStr() ? 'td' : ''}">${t.due ? fmtDay(t.due) : ''}</span></div>`).join('')}
       ${!m && (s.open.length || s.nextMs) ? `<div class="hint pjm">${dashPj.has(p.id) ? (s.open.length > nx.length ? '+ ' + (s.open.length - nx.length) + ' more' : '') : s.open.length + ' open task' + (s.open.length === 1 ? '' : 's')}${s.nextMs ? `${(dashPj.has(p.id) ? s.open.length > nx.length : s.open.length) ? ' · ' : ''}${IC('flag')} ${esc(s.nextMs.name)}${s.nextMs.due ? ', ' + shortDay(s.nextMs.due) : ''}` : ''}</div>` : ''}</div>`;
   }).join('')}</div>`;
@@ -910,19 +911,27 @@ function projFields(t) {
 function projDialog(p) {
   const isNew = !p; p = p || { kind: 'w', ms: [], start: todayStr(), due: '' };
   const free = lists().filter(l => !l.cal && (!projOfList(l) || (!isNew && l.project === p.id)));
+  const seg = (nm, opts, cur) => `<div class="seg" role="radiogroup">${opts.map(([v, n]) => `<label><input type="radio" name="${nm}" value="${v}" ${cur === v ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>`;
+  const cont = !!p.cont;
   const d = modal(`<h2>${isNew ? 'New project' : 'Edit project'}</h2>
+    <div class="pjbody">
     <div class="fld"><label>Name</label><input id="pj-name" value="${esc(p.name || '')}" placeholder="e.g. Server upgrades"></div>
-    <div class="fld"><label>Type</label><select id="pj-kind"><option value="w" ${p.kind !== 'p' ? 'selected' : ''}>Work</option><option value="p" ${p.kind === 'p' ? 'selected' : ''}>Personal (masked on the dashboard)</option></select></div>
-    <div class="two"><div class="fld"><label>Start</label><input type="date" id="pj-start" value="${p.start || ''}"></div><div class="fld"><label>Due</label><input type="date" id="pj-due" value="${p.due || ''}"></div></div>
-    ${isNew ? '<div class="fld"><label>Milestones (one per line, optional)</label><textarea id="pj-ms" rows="3" placeholder="Plan&#10;Build&#10;Pilot cutover"></textarea></div>' : ''}
-    ${free.length ? `<div class="fld"><label>Lists in this project</label>${free.map(l => `<label class="hint pjchk"><input type="checkbox" class="pj-l" value="${l.id}" ${l.project === p.id ? 'checked' : ''}> ${esc(l.name)}</label>`).join('')}</div>` : ''}
-    <div class="row" style="justify-content:space-between">${isNew ? '<span></span>' : '<button class="btn danger" id="pj-del">Delete project</button>'}<span class="row"><button class="btn" id="pj-c">Cancel</button><button class="btn pri" id="pj-ok">${isNew ? 'Create project' : 'Save'}</button></span></div>`);
+    <div class="pjrow"><div class="pjf"><div class="pjlbl">Type</div>${seg('pj-kind', [['w', 'Work'], ['p', 'Personal']], p.kind === 'p' ? 'p' : 'w')}<div class="hint">Personal projects are masked on the dashboard.</div></div>
+      <div class="pjf"><div class="pjlbl">Schedule</div>${seg('pj-sched', [['d', 'Dated'], ['c', 'Continuous']], cont ? 'c' : 'd')}<div class="hint" id="pj-schint"></div></div></div>
+    <div class="pjdated"><div class="two"><div class="fld"><label>Start</label><input type="date" id="pj-start" value="${p.start || ''}"></div><div class="fld"><label>Due</label><input type="date" id="pj-due" value="${p.due || ''}"></div></div>
+    ${isNew ? '<div class="fld"><label>Milestones (one per line, optional)</label><textarea id="pj-ms" rows="3" placeholder="Plan&#10;Build&#10;Pilot cutover"></textarea></div>' : ''}</div>
+    ${free.length ? `<div class="pjf"><div class="pjlbl">Lists in this project <span class="hint">· optional</span></div><div class="pjlists">${free.map(l => `<label class="pjl"><input type="checkbox" class="pj-l" value="${l.id}" ${!isNew && l.project === p.id ? 'checked' : ''}><span class="dot" style="background:${lcol(l)}"></span><span class="pjln">${esc(l.name)}</span></label>`).join('')}</div></div>` : ''}
+    </div>
+    <div class="row pjfoot">${isNew ? '<span></span>' : '<button class="btn danger" id="pj-del">Delete project</button>'}<span class="row"><button class="btn" id="pj-c">Cancel</button><button class="btn pri" id="pj-ok">${isNew ? 'Create project' : 'Save'}</button></span></div>`);
+  const sched = () => d.querySelector('input[name=pj-sched]:checked').value, sync = () => { const c = sched() === 'c'; d.querySelector('.pjdated').style.display = c ? 'none' : ''; $('#pj-schint', d).textContent = c ? 'Ongoing: no dates, no milestones, no percentage.' : 'Has dates and milestones, with a percentage.'; };
+  d.addEventListener('change', e => { if (e.target.name === 'pj-sched') sync(); }); sync();
   $('#pj-c', d).onclick = () => d.close();
   if ($('#pj-del', d)) $('#pj-del', d).onclick = () => { if (!confirm(`Delete the project “${p.name}”? Its lists and tasks stay.`)) return; p.deleted = true; p.updated = Date.now(); d.close(); commit(); navTo('projects'); };
   $('#pj-ok', d).onclick = () => {
     const name = $('#pj-name', d).value.trim(); if (!name) return toast('Give the project a name');
-    if (isNew) { p.id = uid(); p.ms = ($('#pj-ms', d).value || '').split('\n').map(x => x.trim()).filter(Boolean).map(n => ({ id: uid(), name: n, due: '', done: false })); (db.projects = db.projects || []).push(p); }
-    p.name = name; p.kind = $('#pj-kind', d).value; p.start = $('#pj-start', d).value; p.due = $('#pj-due', d).value; p.updated = Date.now();
+    const isCont = sched() === 'c';
+    if (isNew) { p.id = uid(); p.ms = isCont ? [] : ($('#pj-ms', d).value || '').split('\n').map(x => x.trim()).filter(Boolean).map(n => ({ id: uid(), name: n, due: '', done: false })); (db.projects = db.projects || []).push(p); }
+    p.name = name; p.kind = d.querySelector('input[name=pj-kind]:checked').value; p.cont = isCont; p.start = isCont ? '' : $('#pj-start', d).value; p.due = isCont ? '' : $('#pj-due', d).value; if (isCont) msEdit = ''; p.updated = Date.now();
     d.querySelectorAll('.pj-l').forEach(cb => { const l = db.lists.find(x => x.id === cb.value); if (!l) return; const want = cb.checked ? p.id : ''; if ((l.project || '') !== want) { l.project = want; l.updated = Date.now(); } });
     d.close(); commit(); navTo('project/' + p.id);
   };
@@ -1517,7 +1526,7 @@ function settingsChange(e) {
   if (id === 'k-hideev') { db.prefs.hideEv = e.target.checked; db.prefs.updated = Date.now(); evShow.clear(); persist(); scheduleSync(); render(); return; }
   if (id === 'k-shade') { db.prefs.shades = e.target.checked; db.prefs.updated = Date.now(); persist(); scheduleSync(); render(); return; }
   if (id === 'k-work' || id === 'k-pers') { if (!HEX.test(e.target.value)) return; db.prefs[id === 'k-work' ? 'workColor' : 'persColor'] = e.target.value; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); toast((id === 'k-work' ? 'Work' : 'Personal') + ' colour saved'); return; }
-  if (id === 'p-health') { const p = projById(e.target.dataset.id); if (p) { p.health = e.target.value; p.updated = Date.now(); commit(); } return; }
+  if (id === 'p-health') { const p = projById(e.target.dataset.id); if (p) { const v = e.target.value; if (v === 'cont' || v === 'dated') { p.cont = v === 'cont'; if (p.cont) { msEdit = ''; p.start = ''; p.due = ''; } } else p.health = v; p.updated = Date.now(); commit(); } return; }
   if (id === 'p-addlist') { const p = projById(e.target.dataset.id), l = db.lists.find(x => x.id === e.target.value); if (p && l) { l.project = p.id; l.updated = Date.now(); commit(); } return; }
   if (id === 'l-proj') { const l = db.lists.find(x => x.id === e.target.dataset.id); if (l) { l.project = e.target.value; l.updated = Date.now(); commit(); } return; }
   if (id === 'l-rep') { const l = db.lists.find(x => x.id === e.target.dataset.id); if (l) { l.noReport = !e.target.checked; l.updated = Date.now(); commit(); toast(l.noReport ? 'Hidden from the Weekly report' : 'Included in the Weekly report'); } return; }
