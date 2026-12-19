@@ -185,3 +185,6 @@ A project is a layer over your lists and tasks (nothing is moved or copied).
 - The sidebar **Projects** group is collapsible (chevron on its label) and starts collapsed; an **All** link opens the Projects page. It opens by itself when you're on a project or one of its lists.
 - On the dashboard each project's tasks are collapsible and start collapsed (chevron beside the name). Collapsed rows still show progress, health, "N open tasks" and the next milestone.
 - Fixed: the eye on a personal project row on the dashboard no longer opens the project.
+
+### 2026.12.19-d
+The dashboard Lists card no longer shows lists that belong to a project (they live under their project). Settings still lists everything.
