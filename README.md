@@ -172,3 +172,11 @@ A project is a layer over your lists and tasks (nothing is moved or copied).
 - Health is automatic: Blocked if any open task is Blocked; At risk if a task or milestone is overdue or the due date has passed; otherwise On track.
 - Syncs through Drive like lists and tasks (`projects` in the data file).
 - Not in this version: Board and Timeline tabs, a Projects section in the Weekly report, grouping Focus by project.
+
+### 2026.12.19-b — Projects, round two
+- **Progress is measured by milestones.** Overall % is the average of the milestones: a finished milestone counts 100%, an unfinished one counts the percent you estimate for it. Tasks no longer count toward progress or health (health is automatic from late milestones and the due date, or set by hand).
+- **Milestone editor:** reorder with the up/down arrows, name, date, Done, and an estimated % for unfinished ones. Edits are a draft and nothing is saved or synced until you press **Save milestones** (or discard with Cancel).
+- **Notes:** add an update and it is saved as a dated comment; the history stays under Notes (newest first).
+- **Copy status** opens a small dialog: tick Milestones, the latest note, and any of your open tasks to add to the text, preview it, then Copy.
+- **Mark complete** moves the project to the **Archive → Projects** tab: read-only, saved to the archive first, backed up to Drive once, and no longer synced as a live project. Its lists go back to Other lists.
+- Sidebar: lists keep the colour strip and the Work / Personal grouping, inside projects and under Other lists.

@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.19-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.19-b'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -393,8 +393,8 @@ const ARC = {
   open() {
     return this._p || (this._p = new Promise(res => {
       try {
-        const rq = indexedDB.open('dennisdo-archive', 2);
-        rq.onupgradeneeded = () => { const d = rq.result; ['tasks', 'reports'].forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); }); };
+        const rq = indexedDB.open('dennisdo-archive', 3);
+        rq.onupgradeneeded = () => { const d = rq.result; ['tasks', 'reports', 'projects'].forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); }); };
         rq.onsuccess = () => { ARC.db = rq.result; res(ARC.db); };
         rq.onerror = rq.onblocked = () => { ARC.ok = false; res(null); };
       } catch (e) { ARC.ok = false; res(null); }
@@ -406,7 +406,7 @@ const ARC = {
 let repCache = [], arcTab = 'tasks', arcCache = [], arcLoaded = false, arcBusy = false, arcQ = '', arcMax = 100; const arcIdx = new Map();
 const arcText = r => [r.title, r.notes, r.ln, (r.tags || []).join(' '), (r.steps || []).map(x => x.t).join(' '), r.meeting && r.meeting.where].filter(Boolean).join(' ').toLowerCase();
 function arcSet(recs) { const m = new Map(arcCache.map(r => [r.id, r])); recs.forEach(r => { m.set(r.id, r); arcIdx.set(r.id, arcText(r)); }); arcCache = [...m.values()]; }
-async function loadArc() { if (arcLoaded) return; const a = await ARC.all(), rp = await ARC.all('reports'); arcLoaded = true; arcSet(a); repCache = rp.sort((x, y) => (y.s > x.s ? 1 : -1)); renderNav(); if (['archive', 'report'].includes(route()[0])) renderView(); }
+async function loadArc() { if (arcLoaded) return; const a = await ARC.all(), rp = await ARC.all('reports'), pj = await ARC.all('projects'); projCache = pj.sort((x, y) => y.arch - x.arch); arcLoaded = true; arcSet(a); repCache = rp.sort((x, y) => (y.s > x.s ? 1 : -1)); renderNav(); if (['archive', 'report'].includes(route()[0])) renderView(); }
 async function archiveTasks(items, quiet) {
   items = items.filter(t => t && !t.deleted); if (!items.length) return 0;
   const now = Date.now(), recs = items.map(t => { const l = listById(t.list) || {}; return { ...JSON.parse(JSON.stringify(t)), done: true, doneAt: t.doneAt || t.updated || now, arch: now, ln: l.name || '', lc: lcol(l) || '', lk: listKind(l), lcal: !!l.cal }; });
@@ -441,25 +441,28 @@ async function autoArchive(quiet) {
 async function syncArchive() { // one-way backup: this device's archive -> one Drive file (records from other devices are merged in so nothing is lost)
   if (!ARC.ok) return;
   if (!arcLoaded) await loadArc();
-  const pend = arcCache.filter(r => !r.bk).length + repCache.filter(r => !r.bk).length, f = await driveFind(ARC_FILE);
+  const pend = arcCache.filter(r => !r.bk).length + repCache.filter(r => !r.bk).length + projCache.filter(r => !r.bk).length, f = await driveFind(ARC_FILE);
   if (!pend && f && f.modifiedTime === settings.arcMod) return;
-  let remote = [], remoteR = []; if (f) { const j = await driveRead(f.id); remote = (j && j.tasks) || []; remoteR = (j && j.reports) || []; }
+  let remote = [], remoteR = [], remoteP = []; if (f) { const j = await driveRead(f.id); remote = (j && j.tasks) || []; remoteR = (j && j.reports) || []; remoteP = (j && j.projects) || []; }
   const have = new Set(arcCache.map(r => r.id)), rIds = new Set(remote.map(r => r.id)), haveR = new Set(repCache.map(r => r.id)), rRIds = new Set(remoteR.map(r => r.id)), now = Date.now();
   const add = remote.filter(r => !have.has(r.id)).map(r => ({ ...r, bk: now })), miss = arcCache.filter(r => !rIds.has(r.id));
   const addR = remoteR.filter(r => !haveR.has(r.id)).map(r => ({ ...r, bk: now })), missR = repCache.filter(r => !rRIds.has(r.id) || !r.bk);
+  const haveP = new Set(projCache.map(r => r.id)), rPIds = new Set(remoteP.map(r => r.id)), addP = remoteP.filter(r => !haveP.has(r.id)).map(r => ({ ...r, bk: now })), missP = projCache.filter(r => !rPIds.has(r.id) || !r.bk);
   const strip = r => { const { bk, ...o } = r; return o; };
-  if (miss.length || missR.length || !f) {
-    await driveWrite(f ? f.id : null, { v: 1, updated: now, tasks: [...remote, ...miss.map(strip)], reports: [...remoteR.filter(x => !missR.some(m => m.id === x.id)), ...missR.map(strip)] }, ARC_FILE);
+  if (miss.length || missR.length || missP.length || !f) {
+    await driveWrite(f ? f.id : null, { v: 1, updated: now, tasks: [...remote, ...miss.map(strip)], reports: [...remoteR.filter(x => !missR.some(m => m.id === x.id)), ...missR.map(strip)], projects: [...remoteP.filter(x => !missP.some(m => m.id === x.id)), ...missP.map(strip)] }, ARC_FILE);
     const g = await driveFind(ARC_FILE); settings.arcMod = g ? g.modifiedTime : '';
   } else settings.arcMod = f.modifiedTime;
   const mark = arcCache.filter(r => !r.bk && rIds.has(r.id) || miss.includes(r)).map(r => ({ ...r, bk: now }));
   const markR = repCache.filter(r => missR.includes(r)).map(r => ({ ...r, bk: now }));
   await ARC.put([...add, ...mark]); arcSet([...add, ...mark]);
   if (addR.length || markR.length) { await ARC.put([...addR, ...markR], 'reports'); const m = new Map(repCache.map(r => [r.id, r])); [...addR, ...markR].forEach(r => m.set(r.id, r)); repCache = [...m.values()].sort((x, y) => (y.s > x.s ? 1 : -1)); }
+  const markP = projCache.filter(r => missP.includes(r)).map(r => ({ ...r, bk: now }));
+  if (addP.length || markP.length) { await ARC.put([...addP, ...markP], 'projects'); const m = new Map(projCache.map(r => [r.id, r])); [...addP, ...markP].forEach(r => m.set(r.id, r)); projCache = [...m.values()].sort((x, y) => y.arch - x.arch); }
   settings.arcLast = now; saveSettings();
 }
 function arcStatus() {
-  const n = arcCache.length, wait = arcCache.filter(r => !r.bk).length + repCache.filter(r => !r.bk).length;
+  const n = arcCache.length + projCache.length, wait = arcCache.filter(r => !r.bk).length + repCache.filter(r => !r.bk).length + projCache.filter(r => !r.bk).length;
   if (!settings.clientId || !settings.gConnected) return `${n} archived · <span class="hint">not backed up yet. Connect Google in Settings → Cloud sync to back the archive up to Google Drive.</span>`;
   if (settings.arcErr) return `${n} archived · <span class="hint warn">Backup problem: ${esc(settings.arcErr)}</span> <button class="btn sm" data-act="arcsync">Try again</button>`;
   return `${n} archived · ` + (wait ? `<span class="hint">☁ ${wait} waiting to back up to Google Drive</span> <button class="btn sm" data-act="arcsync">Back up now</button>` : `<span class="hint">☁✓ all backed up to Google Drive${settings.arcLast ? ' · ' + esc(new Date(settings.arcLast).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : ''}</span>`);
@@ -493,16 +496,29 @@ function repResults() {
   if (!hit.length) return `<div class="empty">${repCache.length ? 'No weekly report matches that.' : 'No weekly reports saved yet. Each week’s report is saved here automatically once Friday is over.'}</div>`;
   return hit.map(repRow).join('');
 }
+function projArcRow(r) {
+  const ms = r.ms || [], cm = (r.comments || []).slice().sort((x, y) => y.at - x.at);
+  return `<details class="card parc"><summary><b>${esc(r.name)}</b> <span class="hint">${r.kind === 'p' ? 'Personal' : 'Work'} · ${r.pct}% · archived ${esc(new Date(r.arch).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }))}</span></summary>
+    <div class="hint">${r.start ? shortDay(r.start) : ''}${r.start && r.due ? ' to ' : ''}${r.due ? shortDay(r.due) : ''}${(r.lists || []).length ? ' · Lists: ' + esc(r.lists.join(', ')) : ''}</div>
+    ${ms.length ? `<div class="grp">Milestones</div>${ms.map(m => `<div class="hint">${m.done ? '✓' : '○'} ${esc(m.name)}${m.done ? '' : ' — ' + msPct(m) + '%'}${m.due ? ' · ' + shortDay(m.due) : ''}</div>`).join('')}` : ''}
+    ${cm.length ? `<div class="grp">Notes</div>${cm.map(n => `<div class="pnote"><div class="hint">${fmtStamp(n.at)}</div><div class="pnt">${esc(n.text)}</div></div>`).join('')}` : ''}
+    ${(r.tasks || []).length ? `<div class="grp">Tasks · ${r.tasks.length}</div>${r.tasks.map(t => `<div class="hint">${t.done ? '☑' : '☐'} ${esc(t.t)}</div>`).join('')}` : ''}</details>`;
+}
+function projArcResults() {
+  if (!arcLoaded) return '<div class="empty">Loading the archive…</div>';
+  const words = arcQ.trim().toLowerCase().split(/\s+/).filter(Boolean), hit = projCache.filter(r => !words.length || words.every(w => (r.name + ' ' + (r.ms || []).map(m => m.name).join(' ') + ' ' + (r.comments || []).map(n => n.text).join(' ')).toLowerCase().includes(w)));
+  return hit.length ? hit.map(projArcRow).join('') : `<div class="empty">${projCache.length ? 'No archived project matches that.' : 'No archived projects yet. A project you mark complete lands here.'}</div>`;
+}
 function viewArchive() {
   if (!arcLoaded) loadArc();
-  const tab = arcTab === 'reports' ? 'reports' : 'tasks';
+  const tab = arcTab === 'reports' ? 'reports' : arcTab === 'projects' ? 'projects' : 'tasks';
   return `<h2 class="vt">Archive</h2><p class="sub" id="arcstat">${arcStatus()}</p>
-  <div class="seg" style="margin-bottom:12px"><button class="${tab === 'tasks' ? 'on' : ''}" data-act="arctab" data-id="tasks">Completed tasks · ${arcCache.length}</button><button class="${tab === 'reports' ? 'on' : ''}" data-act="arctab" data-id="reports">Weekly reports · ${repCache.length}</button></div>
-  <div class="card" style="margin-bottom:12px"><input id="arcq" type="search" placeholder="${tab === 'reports' ? 'Search the weekly reports' : 'Search the archive (titles, notes, steps, tags, list names)'}" value="${esc(arcQ)}" autocomplete="off"></div>
-  <div id="arcres">${tab === 'reports' ? repResults() : arcResults()}</div>
-  <p class="hint" style="margin-top:12px">${tab === 'reports' ? 'Weekly reports are saved as plain text once Friday ends and never change afterwards.' : 'Archived tasks are read-only. They keep their list, colour, steps, notes and dates exactly as they were, and they no longer sync with Google Tasks or Google Calendar.'}</p>`;
+  <div class="seg" style="margin-bottom:12px"><button class="${tab === 'tasks' ? 'on' : ''}" data-act="arctab" data-id="tasks">Completed tasks · ${arcCache.length}</button><button class="${tab === 'projects' ? 'on' : ''}" data-act="arctab" data-id="projects">Projects · ${projCache.length}</button><button class="${tab === 'reports' ? 'on' : ''}" data-act="arctab" data-id="reports">Weekly reports · ${repCache.length}</button></div>
+  <div class="card" style="margin-bottom:12px"><input id="arcq" type="search" placeholder="${tab === 'reports' ? 'Search the weekly reports' : tab === 'projects' ? 'Search archived projects' : 'Search the archive (titles, notes, steps, tags, list names)'}" value="${esc(arcQ)}" autocomplete="off"></div>
+  <div id="arcres">${tab === 'reports' ? repResults() : tab === 'projects' ? projArcResults() : arcResults()}</div>
+  <p class="hint" style="margin-top:12px">${tab === 'projects' ? 'Archived projects are read-only. They keep their milestones, notes and tasks exactly as they were and are backed up to Google Drive once.' : tab === 'reports' ? 'Weekly reports are saved as plain text once Friday ends and never change afterwards.' : 'Archived tasks are read-only. They keep their list, colour, steps, notes and dates exactly as they were, and they no longer sync with Google Tasks or Google Calendar.'}</p>`;
 }
-document.addEventListener('input', e => { if (e.target.id === 'arcq') { arcQ = e.target.value; arcMax = 100; const r = $('#arcres'); if (r) r.innerHTML = arcTab === 'reports' ? repResults() : arcResults(); } });
+document.addEventListener('input', e => { if (e.target.id === 'arcq') { arcQ = e.target.value; arcMax = 100; const r = $('#arcres'); if (r) r.innerHTML = arcTab === 'reports' ? repResults() : arcTab === 'projects' ? projArcResults() : arcResults(); } });
 
 /* ---------- availability (busy / free, no event titles) ---------- */
 const AV_DEF = { tz: '', from: '08:00', to: '17:00', wknd: false, buf: 0, min: 30, allday: false, tasks: true, tmins: 30, skip: [], pev: true, v: 2 };
@@ -753,16 +769,17 @@ const HEALTH = { ok: 'On track', risk: 'At risk', blocked: 'Blocked' };
 const SEV = { blocked: 0, risk: 1, ok: 2 };
 const pMask = p => p.kind === 'p' && hideEv() && !evShow.has('j' + p.id);
 const shortDay = s => s ? dateOf(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+const msPct = m => m.done ? 100 : Math.max(0, Math.min(100, Math.round(+m.pct || 0)));
+const projPct = p => { const m = p.ms || []; return m.length ? Math.round(m.reduce((s, x) => s + msPct(x), 0) / m.length) : 0; };
 function projStats(p) {
-  const all = projTasks(p.id), open = all.filter(t => !t.done), td = todayStr();
-  const pct = all.length ? Math.round((all.length - open.length) / all.length * 100) : 0;
-  const blocked = open.filter(t => t.status === 'blocked'), late = open.filter(t => t.due && t.due < td);
-  const msLate = (p.ms || []).filter(m => !m.done && m.due && m.due < td);
+  const all = projTasks(p.id), open = all.filter(t => !t.done), td = todayStr(), ms = p.ms || [];
+  const pct = projPct(p), blocked = open.filter(t => t.status === 'blocked');
+  const msLate = ms.filter(m => !m.done && m.due && m.due < td);
   let h = 'ok';
-  if (blocked.length) h = 'blocked'; else if (late.length || msLate.length || (p.due && p.due < td && open.length)) h = 'risk';
+  if (msLate.length || (p.due && p.due < td && pct < 100)) h = 'risk';
   if (p.health) h = p.health;
-  const nextMs = (p.ms || []).filter(m => !m.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'))[0];
-  return { all, open, pct, health: h, blocked, late, nextMs, done: all.length - open.length };
+  const nextMs = ms.filter(m => !m.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'))[0];
+  return { all, open, pct, health: h, blocked, nextMs, msDone: ms.filter(m => m.done).length, msTotal: ms.length };
 }
 const hpChip = h => `<span class="hp h-${h}">${HEALTH[h]}</span>`;
 const pbar = (pct, c) => `<span class="pbar"><i style="width:${pct}%;background:${c}"></i></span>`;
@@ -782,43 +799,94 @@ function projCard(p) {
   return `<div class="pcard" style="--pc:${c}" data-go="project/${p.id}"><div class="pch"><b>${nm}</b>${eye}${m ? '' : hpChip(s.health)}</div>
     <div class="hint">${p.kind === 'p' ? 'Personal' : 'Work'}${p.due && !m ? ' · due ' + shortDay(p.due) : ''}</div>
     <div class="pbw">${pbar(s.pct, c)}<span class="hint">${s.pct}%</span></div>
-    <div class="hint">${s.done} of ${s.all.length} tasks${s.nextMs && !m ? ` · ${IC('flag')} ${esc(s.nextMs.name)}${s.nextMs.due ? ', ' + shortDay(s.nextMs.due) : ''}` : ''}${!m && s.blocked.length ? ` · <span style="color:var(--bad)">${s.blocked.length} blocked</span>` : ''}</div></div>`;
+    <div class="hint">${s.msTotal ? s.msDone + ' of ' + s.msTotal + ' milestones' : 'No milestones yet'}${s.nextMs && !m ? ` · ${IC('flag')} ${esc(s.nextMs.name)}${s.nextMs.due ? ', ' + shortDay(s.nextMs.due) : ''}` : ''}</div></div>`;
 }
 function viewProjects() {
   const all = projects(), act = all.filter(p => !p.done);
-  const show = projFilter === 'done' ? all.filter(p => p.done) : projFilter === 'w' ? act.filter(p => p.kind !== 'p') : projFilter === 'p' ? act.filter(p => p.kind === 'p') : act;
+  const show = projFilter === 'w' ? act.filter(p => p.kind !== 'p') : projFilter === 'p' ? act.filter(p => p.kind === 'p') : act;
   show.sort((a, b) => SEV[projStats(a).health] - SEV[projStats(b).health] || (a.due || '9').localeCompare(b.due || '9'));
   const tab = (k, n, c) => `<button class="ptab ${projFilter === k ? 'on' : ''}" data-act="pftab" data-id="${k}">${n} ${c}</button>`;
   return `<h2 class="vt">Projects</h2><p class="sub"><button class="btn pri sm" data-act="newproj">＋ New project</button></p>
-  <div class="ptabs">${tab('active', 'Active', act.length)}${tab('w', 'Work', act.filter(p => p.kind !== 'p').length)}${tab('p', 'Personal', act.filter(p => p.kind === 'p').length)}${tab('done', 'Completed', all.filter(p => p.done).length)}</div>
+  <div class="ptabs">${tab('active', 'Active', act.length)}${tab('w', 'Work', act.filter(p => p.kind !== 'p').length)}${tab('p', 'Personal', act.filter(p => p.kind === 'p').length)}<button class="ptab" data-act="projarch">Completed · Archive</button></div>
   ${show.length ? `<div class="grid">${show.map(projCard).join('')}</div>` : `<div class="empty">${all.length ? 'Nothing here.' : 'No projects yet. A project groups lists and tasks, tracks progress and milestones, and shows up on your dashboard.'}</div>`}`;
 }
+let msEdit = '', msDraft = [], noteDraft = '';
+const fmtStamp = ts => { const d = new Date(ts); return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) + ' · ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+function msEditHTML(p) {
+  const n = msDraft.length;
+  return `<div class="mse">${msDraft.map((m, i) => `<div class="msr"><div class="msmv"><button class="btn sm" data-act="msup" data-id="${i}" ${i ? '' : 'disabled'} aria-label="Move up">▲</button><button class="btn sm" data-act="msdn" data-id="${i}" ${i < n - 1 ? '' : 'disabled'} aria-label="Move down">▼</button></div>
+    <label class="msdn"><input type="checkbox" data-msi="${i}" data-msf="done" ${m.done ? 'checked' : ''}> Done</label>
+    <input class="msname" data-msi="${i}" data-msf="name" value="${esc(m.name)}" placeholder="Milestone name" aria-label="Milestone name">
+    <input type="date" data-msi="${i}" data-msf="due" value="${m.due || ''}" aria-label="Due date">
+    <label class="mspct">${m.done ? '100' : `<input type="number" min="0" max="100" step="5" data-msi="${i}" data-msf="pct" value="${msPct(m)}" aria-label="Percent complete">`}%</label>
+    <button class="lkx" data-act="msdel" data-id="${i}" aria-label="Delete milestone">×</button></div>`).join('') || '<div class="hint">No milestones yet.</div>'}
+    <div class="row padd"><button class="btn sm" data-act="msadd">＋ Add milestone</button><span style="flex:1"></span><button class="btn" data-act="mscancel">Cancel</button><button class="btn pri" data-act="mssave">Save milestones</button></div>
+    <p class="hint">Overall progress is the average of the milestones: a finished one counts 100%, an unfinished one counts the percent you estimate. Nothing is saved or synced until you press Save.</p></div>`;
+}
 function viewProject(id) {
-  const p = projById(id); if (!p) return '<h2 class="vt">Project</h2><div class="empty">That project was deleted or isn’t synced yet. <a href="#/projects">All projects</a></div>';
-  const s = projStats(p), td = todayStr(), c = pcol(p);
+  const p = projById(id); if (!p) return '<h2 class="vt">Project</h2><div class="empty">That project was deleted, archived or isn’t synced yet. <a href="#/projects">All projects</a></div>';
+  const s = projStats(p), td = todayStr(), c = pcol(p), editing = msEdit === p.id;
   const left = p.due ? Math.ceil((dateOf(p.due) - dateOf(td)) / DAY) : null;
   const dates = [p.start ? shortDay(p.start) : '', p.due ? shortDay(p.due) : ''].filter(Boolean).join(' to ');
-  const msl = (p.ms || []).slice().sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || 0);
-  const nextId = (s.nextMs || {}).id;
+  const ms = p.ms || [], nextId = (s.nextMs || {}).id;
   const grp = (title, arr, cls) => arr.length ? `<div class="grp ${cls || ''}">${title} · ${arr.length}</div><div class="card tg">${arr.map(t => taskRow(t, { noProj: true })).join('')}</div>` : '';
   const blocked = s.open.filter(t => t.status === 'blocked'), rest = s.open.filter(t => t.status !== 'blocked').sort(byDue);
   const doneL = s.all.filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 10);
   const pls = projLists(p.id), free = lists().filter(l => !l.cal && !projOfList(l));
+  const notes = (p.comments || []).slice().sort((x, y) => y.at - x.at);
   return `<h2 class="vt" style="color:${c}">${esc(p.name)}</h2>
-  <p class="sub">${p.kind === 'p' ? 'Personal' : 'Work'}${dates ? ' · ' + dates : ''}${left != null && !p.done ? ` · ${left < 0 ? Math.abs(left) + ' days late' : left + ' days left'}` : ''}${p.done ? ' · completed' : ''}
-    <button class="btn sm" data-act="editproj" data-id="${p.id}">Edit</button> <button class="btn sm" data-act="doneproj" data-id="${p.id}">${p.done ? 'Reopen' : 'Mark complete'}</button> <button class="btn sm" data-act="copyproj" data-id="${p.id}">${IC('note')} Copy status</button></p>
-  <div class="card pov"><div class="pbw big">${pbar(s.pct, c)}<b>${s.pct}%</b><span class="hint">${s.done} of ${s.all.length} tasks</span>
+  <p class="sub">${p.kind === 'p' ? 'Personal' : 'Work'}${dates ? ' · ' + dates : ''}${left != null ? ` · ${left < 0 ? Math.abs(left) + ' days late' : left + ' days left'}` : ''}
+    <button class="btn sm" data-act="editproj" data-id="${p.id}">Edit</button> <button class="btn sm" data-act="doneproj" data-id="${p.id}">Mark complete</button> <button class="btn sm" data-act="copyproj" data-id="${p.id}">${IC('note')} Copy status</button></p>
+  <div class="card pov"><div class="pbw big">${pbar(s.pct, c)}<b>${s.pct}%</b><span class="hint">${s.msTotal ? s.msDone + ' of ' + s.msTotal + ' milestones done' : 'Add milestones to track progress'}</span>
     <select id="p-health" data-id="${p.id}" class="hsel" aria-label="Health">${[['', 'Health: auto (' + HEALTH[s.health] + ')'], ['ok', 'On track'], ['risk', 'At risk'], ['blocked', 'Blocked']].map(([v, n]) => `<option value="${v}" ${(p.health || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-    ${msl.length ? `<div class="pms">${msl.map(m => `<div class="${m.done ? 'd' : m.id === nextId ? 'n' : ''}"><b>${esc(m.name)}</b><span>${m.due ? shortDay(m.due) : 'no date'}</span></div>`).join('')}</div>` : ''}
-    <details class="msed"><summary>Milestones${msl.length ? ' · ' + msl.length : ''}</summary>
-      ${msl.map(m => `<div class="msr"><input type="checkbox" data-msdone="${p.id}|${m.id}" ${m.done ? 'checked' : ''} aria-label="Done"><input class="msname" data-msname="${p.id}|${m.id}" value="${esc(m.name)}"><input type="date" data-msdate="${p.id}|${m.id}" value="${m.due || ''}"><button class="lkx" data-act="msdel" data-id="${p.id}|${m.id}" aria-label="Delete milestone">×</button></div>`).join('')}
-      <button class="btn sm" data-act="msadd" data-id="${p.id}">＋ Add milestone</button></details></div>
+    ${editing ? msEditHTML(p) : `${ms.length ? `<div class="pms">${ms.map(m => `<div class="${m.done ? 'd' : m.id === nextId ? 'n' : ''}"><b>${esc(m.name)}</b><span>${m.done ? '✓ done' : msPct(m) + '%'}${m.due ? ' · ' + shortDay(m.due) : ''}</span></div>`).join('')}</div>` : ''}
+    <div class="row padd" style="margin-bottom:0"><button class="btn sm" data-act="msedit" data-id="${p.id}">${ms.length ? 'Edit milestones' : '＋ Add milestones'}</button></div>`}</div>
+  <div class="card pnotes"><h3>Notes</h3><textarea id="p-note" rows="3" placeholder="Add an update. It’s saved as a dated comment.">${esc(noteDraft)}</textarea>
+    <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn pri sm" data-act="addnote" data-id="${p.id}">Add note</button></div>
+    ${notes.map(n => `<div class="pnote"><div class="hint">${fmtStamp(n.at)}<button class="lkx" data-act="delnote" data-id="${p.id}|${n.id}" aria-label="Delete note">×</button></div><div class="pnt">${esc(n.text)}</div></div>`).join('')}</div>
+  <div class="grp">Your tasks</div><p class="hint" style="margin:-2px 4px 8px">Tasks are for you. They don’t count toward progress, but you can add them when you copy the status.</p>
   <div class="row padd"><input id="p-add" data-id="${p.id}" class="fld addin" placeholder="Add a task to this project and press Enter"></div>
-  ${grp('Blocked', blocked, 'bad')}${grp('Open', rest)}${s.all.length ? '' : '<div class="empty">No tasks yet. Add one above, or put a list in this project.</div>'}
-  ${doneL.length ? `<details class="pdone"><summary>Completed · ${s.done}</summary><div class="card tg">${doneL.map(t => taskRow(t, { noProj: true })).join('')}</div></details>` : ''}
+  ${grp('Blocked', blocked, 'bad')}${grp('Open', rest)}${s.all.length ? '' : '<div class="empty">No tasks yet.</div>'}
+  ${doneL.length ? `<details class="pdone"><summary>Completed tasks · ${s.all.length - s.open.length}</summary><div class="card tg">${doneL.map(t => taskRow(t, { noProj: true })).join('')}</div></details>` : ''}
   <div class="grp">Lists in this project · ${pls.length}</div>
   <div class="grid">${pls.map(l => `<div class="lcard pl"><button class="plink" data-go="list/${l.id}"><span style="color:${lcol(l)}">●</span> ${esc(l.name)}</button><span class="hint">${live().filter(t => t.list === l.id && !t.done).length} open</span><button class="lkx" data-act="pjunlist" data-id="${l.id}" title="Remove from project" aria-label="Remove from project">×</button></div>`).join('')}</div>
   <div class="row padd"><button class="btn sm" data-act="pjnewlist" data-id="${p.id}">＋ New list in project</button>${free.length ? `<select id="p-addlist" data-id="${p.id}" class="hsel"><option value="">Add an existing list…</option>${free.map(l => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select>` : ''}</div>`;
+}
+function statusText(p, o) {
+  const s = projStats(p), ms = p.ms || [];
+  let t = `${p.name} — ${s.pct}% complete, ${HEALTH[s.health].toLowerCase()}${p.due ? ', due ' + shortDay(p.due) : ''}`;
+  if (o.ms && ms.length) t += '\nMilestones:\n' + ms.map(m => `  ${m.done ? '✓' : '○'} ${m.name}${m.done ? '' : ' — ' + msPct(m) + '%'}${m.due ? ' (' + shortDay(m.due) + ')' : ''}`).join('\n');
+  const n = (p.comments || []).slice().sort((x, y) => y.at - x.at)[0];
+  if (o.note && n) t += `\nLatest update (${new Date(n.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}): ${n.text}`;
+  const ts = (o.tasks || []).map(id => byId(id)).filter(Boolean);
+  if (ts.length) t += '\nTasks:\n' + ts.map(x => `  - ${x.title}${x.due ? ' (due ' + shortDay(x.due) + ')' : ''}${x.status === 'blocked' ? ' — blocked' : x.status === 'doing' ? ' — in progress' : ''}${x.wait ? ', waiting on ' + x.wait : ''}`).join('\n');
+  return t;
+}
+function copyDialog(p) {
+  const open = projStats(p).open.slice().sort(byDue), hasNote = (p.comments || []).length;
+  const d = modal(`<h2>Copy status</h2>
+    <label class="hint pjchk"><input type="checkbox" id="cs-ms" checked> Milestones</label>
+    <label class="hint pjchk"><input type="checkbox" id="cs-note" ${hasNote ? 'checked' : 'disabled'}> Latest note</label>
+    ${open.length ? `<div class="hint" style="margin:8px 0 2px">Add tasks to the report</div><div class="cstasks">${open.map(t => `<label class="hint pjchk"><input type="checkbox" class="cs-t" value="${t.id}"> ${esc(t.title)}${t.due ? ' · ' + shortDay(t.due) : ''}</label>`).join('')}</div>` : ''}
+    <textarea id="cs-prev" rows="9" readonly style="width:100%;margin-top:10px"></textarea>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="cs-c">Close</button><button class="btn pri" id="cs-ok">Copy</button></div>`);
+  const upd = () => { $('#cs-prev', d).value = statusText(p, { ms: $('#cs-ms', d).checked, note: $('#cs-note', d).checked, tasks: [...d.querySelectorAll('.cs-t:checked')].map(x => x.value) }); };
+  d.addEventListener('change', upd); upd();
+  $('#cs-c', d).onclick = () => d.close();
+  $('#cs-ok', d).onclick = () => { const txt = $('#cs-prev', d).value; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => { toast('Status copied'); d.close(); }, () => { $('#cs-prev', d).select(); toast('Press Ctrl/Cmd+C to copy'); }); };
+}
+/* completed projects move to the Archive: saved there first, then removed from the live data (read-only, backed up once) */
+let projCache = [];
+async function archiveProject(p) {
+  if (!ARC.ok) return toast('The archive isn’t available in this browser');
+  const s = projStats(p), now = Date.now(), cp = x => JSON.parse(JSON.stringify(x));
+  const rec = { id: p.id, name: p.name, kind: p.kind, start: p.start || '', due: p.due || '', ms: cp(p.ms || []), comments: cp(p.comments || []), pct: s.pct, health: s.health, lists: projLists(p.id).map(l => l.name), tasks: s.all.map(t => ({ t: t.title, done: !!t.done, due: t.due })), arch: now, color: pcol(p) };
+  await ARC.put([rec], 'projects');
+  projCache = projCache.filter(x => x.id !== p.id).concat(rec);
+  projLists(p.id).forEach(l => { l.project = ''; l.updated = now; });
+  live().filter(t => t.project === p.id).forEach(t => { t.project = ''; touch(t); });
+  Object.keys(p).forEach(k => delete p[k]); Object.assign(p, { id: rec.id, deleted: true, arch: true, updated: now });
+  arcTab = 'projects'; commit(); navTo('archive'); toast('Project archived');
 }
 function projectsCard() {
   const act = projects().filter(p => !p.done); if (!act.length) return '';
@@ -864,16 +932,17 @@ function projNav(r) {
   const ps = projects().filter(p => !p.done); if (!ps.length) return null;
   const cur = r.startsWith('project/') ? r.slice(8) : '', curList = r.startsWith('list/') ? r.slice(5) : '';
   const curListProj = curList ? projOfList(db.lists.find(l => l.id === curList)) : '';
+  const kg = (arr, lab) => ['w', 'p'].map(k => { const x = arr.filter(l => listKind(l) === k); return x.length ? `<div class="sgrp k${k}">${lab ? `<div class="sgl">${kindName(k)}</div>` : ''}${x.map(lb).join('')}</div>` : ''; }).join('');
   const lb = l => `<button class="nav sub ${r === 'list/' + l.id ? 'on' : ''}" data-go="list/${l.id}"><span class="dot" style="background:${lcol(l)}"></span>${esc(l.name)}<span class="n">${live().filter(t => t.list === l.id && !t.done).length || ''}</span></button>`;
   const tree = ps.sort((a, b) => a.name.localeCompare(b.name)).map(p => {
     const open = projOpen.has(p.id) || cur === p.id || curListProj === p.id, m = pMask(p) && false, c = pcol(p), s = projStats(p);
     const nm = p.kind === 'p' && hideEv() && !evShow.has('j' + p.id) ? '<span class="ptm">Personal project</span>' : esc(p.name);
-    return `<div class="pnav"><div class="pnr"><button class="chv ${open ? 'open' : ''}" data-act="projtog" data-id="${p.id}" aria-label="Show lists">${IC('chev')}</button><button class="nav ${cur === p.id ? 'on' : ''}" data-go="project/${p.id}"><span class="sq" style="background:${c}"></span><span class="pn">${nm}</span><span class="hd h-${s.health}" title="${HEALTH[s.health]}"></span></button></div>${open ? projLists(p.id).map(lb).join('') || '<div class="hint pnone">No lists yet</div>' : ''}</div>`;
+    return `<div class="pnav"><div class="pnr"><button class="chv ${open ? 'open' : ''}" data-act="projtog" data-id="${p.id}" aria-label="Show lists">${IC('chev')}</button><button class="nav ${cur === p.id ? 'on' : ''}" data-go="project/${p.id}"><span class="sq" style="background:${c}"></span><span class="pn">${nm}</span><span class="hd h-${s.health}" title="${HEALTH[s.health]}"></span></button></div>${open ? kg(projLists(p.id), false) || '<div class="hint pnone">No lists yet</div>' : ''}</div>`;
   }).join('');
   const other = lists().filter(l => !projOfList(l)), oo = otherOpen || (curList && !curListProj);
   return `<div class="sep"></div><button class="sidelabel sl-btn ${r === 'projects' ? 'on' : ''}" data-go="projects">Projects</button>${tree}
     <button class="nav" data-act="newproj"><span>${IC('plus')}</span>New project</button>
-    <div class="sep"></div><button class="sidelabel sl-btn" data-act="othertog">${IC('chev', oo ? 'open' : '')} Other lists · ${other.length}</button>${oo ? other.map(lb).join('') : ''}`;
+    <div class="sep"></div><button class="sidelabel sl-btn" data-act="othertog">${IC('chev', oo ? 'open' : '')} Other lists · ${other.length}</button>${oo ? kg(other, true) : ''}`;
 }
 
 function viewLists() {
@@ -1410,8 +1479,6 @@ function settingsChange(e) {
   if (id === 'p-health') { const p = projById(e.target.dataset.id); if (p) { p.health = e.target.value; p.updated = Date.now(); commit(); } return; }
   if (id === 'p-addlist') { const p = projById(e.target.dataset.id), l = db.lists.find(x => x.id === e.target.value); if (p && l) { l.project = p.id; l.updated = Date.now(); commit(); } return; }
   if (id === 'l-proj') { const l = db.lists.find(x => x.id === e.target.dataset.id); if (l) { l.project = e.target.value; l.updated = Date.now(); commit(); } return; }
-  const msd = e.target.dataset;
-  if (msd.msdone || msd.msdate || msd.msname) { const [pid, mid] = (msd.msdone || msd.msdate || msd.msname).split('|'), p = projById(pid), m = p && (p.ms || []).find(x => x.id === mid); if (m) { if (msd.msdone) m.done = e.target.checked; else if (msd.msdate) m.due = e.target.value; else if (e.target.value.trim()) m.name = e.target.value.trim(); p.updated = Date.now(); commit(); } return; }
   if (id === 'l-rep') { const l = db.lists.find(x => x.id === e.target.dataset.id); if (l) { l.noReport = !e.target.checked; l.updated = Date.now(); commit(); toast(l.noReport ? 'Hidden from the Weekly report' : 'Included in the Weekly report'); } return; }
   if (id.startsWith('cs-')) {
     const c = (settings.calList || [])[+id.slice(3)]; if (!c) return;
@@ -1988,14 +2055,21 @@ function doAct(a, id) {
   else if (a === 'duenow') { const x = byId(openId); if (!x || x.ce) return; const n = new Date(); x.due = ymd(n); x.time = `${p2(n.getHours())}:${p2(n.getMinutes())}`; x.remind = null; touch(x); commit(); toast('Set to now'); } // no reminder: it is already "now"
   else if (a === 'addprep') { const x = byId(id); if (x.ce) return; x.steps = db.prefs.steps.map(s => ({ t: s, done: false })); touch(x); commit(); }
   else if (a === 'newproj') projDialog(null);
+  else if (a === 'projarch') { arcTab = 'projects'; navTo('archive'); }
+  else if (a === 'doneproj') { const p = projById(id); if (p && confirm(`Mark “${p.name}” complete and move it to the Archive?\n\nIt becomes read-only and is backed up once, then it no longer syncs as a live project.`)) archiveProject(p); }
+  else if (a === 'copyproj') { const p = projById(id); if (p) copyDialog(p); }
+  else if (a === 'msedit') { const p = projById(id); if (p) { msEdit = p.id; msDraft = JSON.parse(JSON.stringify(p.ms || [])); renderView(); } }
+  else if (a === 'mscancel') { msEdit = ''; msDraft = []; renderView(); }
+  else if (a === 'mssave') { const p = projById(msEdit); if (p) { p.ms = msDraft.filter(m => m.name.trim()).map(m => ({ ...m, name: m.name.trim(), pct: m.done ? 100 : msPct(m) })); p.updated = Date.now(); msEdit = ''; msDraft = []; commit(); toast('Milestones saved'); } }
+  else if (a === 'msadd') { msDraft.push({ id: uid(), name: '', due: '', done: false, pct: 0 }); renderView(); const r = document.querySelectorAll('.msname'); if (r.length) r[r.length - 1].focus(); }
+  else if (a === 'msdel') { const m = msDraft[+id]; if (m && (!m.name.trim() || confirm('Delete this milestone?'))) { msDraft.splice(+id, 1); renderView(); } }
+  else if (a === 'msup' || a === 'msdn') { const i = +id, j = a === 'msup' ? i - 1 : i + 1; if (msDraft[i] && msDraft[j]) { [msDraft[i], msDraft[j]] = [msDraft[j], msDraft[i]]; renderView(); } }
+  else if (a === 'addnote') { const p = projById(id), v = ($('#p-note') || {}).value || ''; if (p && v.trim()) { (p.comments = p.comments || []).push({ id: uid(), at: Date.now(), text: v.trim() }); p.updated = Date.now(); noteDraft = ''; commit(); } }
+  else if (a === 'delnote') { const [pid, nid] = id.split('|'), p = projById(pid); if (p && confirm('Delete this note?')) { p.comments = (p.comments || []).filter(n => n.id !== nid); p.updated = Date.now(); commit(); } }
   else if (a === 'editproj') projDialog(projById(id));
   else if (a === 'pftab') { projFilter = id; renderView(); }
   else if (a === 'projtog') { projOpen.has(id) ? projOpen.delete(id) : projOpen.add(id); renderNav(); }
   else if (a === 'othertog') { otherOpen = !otherOpen; renderNav(); }
-  else if (a === 'doneproj') { const p = projById(id); if (p) { p.done = !p.done; p.updated = Date.now(); commit(); toast(p.done ? 'Project marked complete' : 'Project reopened'); } }
-  else if (a === 'copyproj') { const p = projById(id); if (p) { const s = projStats(p); const txt = `${p.name} — ${s.pct}% (${s.done} of ${s.all.length} tasks), ${HEALTH[s.health].toLowerCase()}${p.due ? ', due ' + shortDay(p.due) : ''}.` + (s.blocked.length ? '\nBlocked: ' + s.blocked.map(t => t.title + (t.wait ? ' (waiting on ' + t.wait + ')' : '')).join('; ') : '') + (s.nextMs ? `\nNext milestone: ${s.nextMs.name}${s.nextMs.due ? ', ' + shortDay(s.nextMs.due) : ''}` : ''); (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Status copied'), () => toast(txt)); } }
-  else if (a === 'msadd') askName('New milestone', '', v => { const p = projById(id); if (p) { (p.ms = p.ms || []).push({ id: uid(), name: v, due: '', done: false }); p.updated = Date.now(); commit(); } });
-  else if (a === 'msdel') { const [pid, mid] = id.split('|'), p = projById(pid); if (p && confirm('Delete this milestone?')) { p.ms = (p.ms || []).filter(m => m.id !== mid); live().filter(t => t.ms === mid).forEach(t => { t.ms = ''; touch(t); }); p.updated = Date.now(); commit(); } }
   else if (a === 'pjunlist') { const l = db.lists.find(x => x.id === id); if (l) { l.project = ''; l.updated = Date.now(); commit(); } }
   else if (a === 'pjnewlist') askName('New list in this project', '', v => { const l = { id: uid(), name: v, color: COLORS[lists().length % COLORS.length], project: id, updated: Date.now() }; db.lists.push(l); commit(); });
   else if (a === 'newlist') askName('New list', '', v => { const l = { id: uid(), name: v, color: COLORS[lists().length % COLORS.length], updated: Date.now() }; db.lists.push(l); commit(); navTo('list/' + l.id); });
@@ -2029,7 +2103,7 @@ function doAct(a, id) {
   else if (a === 'testnotify') notify('DennisDo test', 'If you can see this, alerts work on this device.');
   else if (a === 'export') Promise.all([ARC.all(), ARC.all('reports')]).then(([arc, rps]) => { const b = new Blob([JSON.stringify({ ...db, archive: arc.map(({ bk, ...o }) => o), archiveReports: rps.map(({ bk, ...o }) => o) }, null, 2)], { type: 'application/json' }), u = URL.createObjectURL(b), l = document.createElement('a'); l.href = u; l.download = `dennisdo-backup-${todayStr()}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); });
 }
-document.addEventListener('input', e => { if (e.target.id === 'sq') { q = e.target.value; $('#sres').innerHTML = resultsHTML(); } if (e.target.id === 'f-notes') autosize(e.target); if (e.target.id === 'f-title') autosize(e.target, 0); if (e.target.id === 'p-name') { const v = $('#p-preview'); if (v) v.textContent = e.target.value.trim() || 'Dennis'; } });
+document.addEventListener('input', e => { const ds = e.target.dataset; if (ds && ds.msi != null && msDraft[+ds.msi]) { const m = msDraft[+ds.msi], f = ds.msf; if (f === 'done') { m.done = e.target.checked; renderView(); return; } m[f] = f === 'pct' ? Math.max(0, Math.min(100, Math.round(+e.target.value || 0))) : e.target.value; return; } if (e.target.id === 'p-note') { noteDraft = e.target.value; return; } if (e.target.id === 'sq') { q = e.target.value; $('#sres').innerHTML = resultsHTML(); } if (e.target.id === 'f-notes') autosize(e.target); if (e.target.id === 'f-title') autosize(e.target, 0); if (e.target.id === 'p-name') { const v = $('#p-preview'); if (v) v.textContent = e.target.value.trim() || 'Dennis'; } });
 window.addEventListener('resize', () => { autosize($('#f-notes')); autosize($('#f-title'), 0); });
 document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.av) { avChange(e.target); return; } if (e.target.dataset && e.target.dataset.nspick) { if (e.target.value) setDue(e.target.dataset.nspick, e.target.value); return; } if (e.target.id === 'repfmt') { settings.reportFmt = e.target.value; saveSettings(); return; } handleChange(e); });
 function handleChange(e) { if ($('#drawer').contains(e.target)) drawerChange(e); else if ($('#view').contains(e.target)) settingsChange(e); }
