@@ -200,3 +200,6 @@ Settings: the Backup tab is now **Data & backup** and starts with a **Storage** 
 
 ### 2026.12.20-b
 Projects: New-project dialog cleaned up (segmented Type and Schedule controls, tidy list picker) and no lists are pre-checked. New **Continuous** schedule: an ongoing project with no dates, milestones or percentage, shown with a Continuous chip until you close it. Switch a project between dated and continuous from its Edit dialog or the health menu on the project page.
+
+### 2026.12.20-c
+Projects: calendar meetings and events can be assigned to a project (from the item panel, or **Add a meeting** on the project page). It is a local label only: the calendar item, its list and its details are untouched, nothing is written back to Google Calendar, and the label is backed up to Drive with the rest of your data. Project pages show a Meetings section (upcoming, past), meetings can be included when you Copy status, and project-assigned meetings are not auto-archived at 30 days. Archived projects keep their meeting list.
