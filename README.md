@@ -191,3 +191,6 @@ The dashboard Lists card no longer shows lists that belong to a project (they li
 
 ### 2026.12.19-e
 Sidebar: "Other lists" is now just **Lists**, and its **New list** button only shows while the group is open (like Projects).
+
+### 2026.12.19-f
+Phone: dashboard cards can no longer be pushed wider than the screen by a long project name or meeting title (the single column now shrinks to fit).
