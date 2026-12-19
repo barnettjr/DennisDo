@@ -160,3 +160,15 @@ The sync chip's dots are now service icons: drive (Google Drive), calendar (Goog
 
 ### 2026.12.18-d
 When everything is green the sync chip shows the time the last sync finished (for example 8:30 AM) instead of "Synced just now". Problems and the syncing state still show their own text.
+
+### 2026.12.19-a — Projects
+A project is a layer over your lists and tasks (nothing is moved or copied).
+- **Projects page** (sidebar and the phone Lists tab): cards with progress, health (On track / At risk / Blocked), due date and next milestone. Tabs: Active, Work, Personal, Completed.
+- **Project page:** progress, health (automatic, or set by hand), milestone timeline, add a task, tasks grouped Blocked / Open / Completed, the project's lists, Edit, Mark complete, and **Copy status** (a short text update for a boss or team).
+- **Sidebar:** once you have a project, the sidebar shows projects as the top level. Each project opens to its lists. Lists in no project sit under a collapsed **Other lists**. With no projects the sidebar is unchanged.
+- **Putting things in a project:** put a whole list in a project (list page → Project, the project page, or the New project dialog), or tag a single task (task panel → Project, Milestone, Status, Waiting on). A direct tag wins over the list's project.
+- **Dashboard:** a Projects card with each project's next two tasks, and a project chip, Doing/Blocked badge and "waiting on" note on tasks everywhere.
+- **Personal projects** are masked on the dashboard, sidebar and project cards (eye to reveal), same setting as personal events and tasks.
+- Health is automatic: Blocked if any open task is Blocked; At risk if a task or milestone is overdue or the due date has passed; otherwise On track.
+- Syncs through Drive like lists and tasks (`projects` in the data file).
+- Not in this version: Board and Timeline tabs, a Projects section in the Weekly report, grouping Focus by project.

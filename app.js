@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.18-d'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.19-a'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -75,6 +75,9 @@ const ICP = {
   cloudbad: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><path d="M12 9v4M12 16h.01"/>',
   drive: '<path d="M12 10l-6 10l-3-5l6-10z"/><path d="M9 15h12l-3 5H6"/><path d="M15 15l-6-10h6l6 10z"/>',
   calo: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><circle cx="12" cy="16" r="2.3"/>',
+  proj: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  chev: '<path d="m9 6 6 6-6 6"/>',
+  flag: '<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
   refresh: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
@@ -126,6 +129,7 @@ function listOpts(sel, keep) {
 const jget = (k, d) => { try { return JSON.parse(LSX.getItem(k)) ?? d; } catch { return d; } };
 let db = jget(LS_DB, null) || { lists: [{ id: 'tasks', name: 'Tasks', color: COLORS[0], updated: 1 }], tasks: [], prefs: { ...DEF_PREFS } };
 db.prefs = { ...DEF_PREFS, ...(db.prefs || {}) };
+db.projects = db.projects || [];
 let settings = { theme: 'auto', clientId: '', calendar: true, gtasks: false, calIn: false, cinErr: '', cinLast: 0, calList: [], gtErr: '', gtLast: 0, driveLast: 0, driveErr: '', calLast: 0, calErr: '', gConnected: false, fileId: '', lastSync: 0, ...jget(LS_SET, {}) };
 const persist = () => { LSX.setItem(LS_DB, JSON.stringify(db)); };
 const saveSettings = () => LSX.setItem(LS_SET, JSON.stringify(settings));
@@ -262,12 +266,11 @@ function renderNav() {
   $('#side').innerHTML = `<h1>${esc(userName())}<span>Do</span></h1>` +
     VIEWS.map(([k, n, i]) => `<button class="nav ${r === k ? 'on' : ''}" data-go="${k}"><span>${IC(i)}</span>${n}${c[k] ? `<span class="n">${c[k]}</span>` : ''}</button>`).join('') +
     `<a class="nav" href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer" title="Open Google Calendar in a new tab"><span>${IC('cal')}</span>Google Calendar<span class="n">${IC('ext')}</span></a>` +
-    `<div class="sep"></div><div class="sidelabel">Lists</div>` +
-    ['w', 'p'].map(k => { const a = lists().filter(l => listKind(l) === k); return a.length ? `<div class="sgrp k${k}"><div class="sgl">${kindName(k)}</div>${a.map(l => `<button class="nav ${r === 'list/' + l.id ? 'on' : ''}" data-go="list/${l.id}"><span class="dot" style="background:${lcol(l)}"></span>${esc(l.name)}<span class="n">${live().filter(t => t.list === l.id && !t.done).length || ''}</span></button>`).join('')}</div>` : ''; }).join('') +
-    `<button class="nav" data-act="newlist"><span>${IC('plus')}</span>New list</button><div class="sep"></div>` +
+    (projNav(r) || (`<div class="sep"></div><div class="sidelabel">Lists</div>` + ['w', 'p'].map(k => { const a = lists().filter(l => listKind(l) === k); return a.length ? `<div class="sgrp k${k}"><div class="sgl">${kindName(k)}</div>${a.map(l => `<button class="nav ${r === 'list/' + l.id ? 'on' : ''}" data-go="list/${l.id}"><span class="dot" style="background:${lcol(l)}"></span>${esc(l.name)}<span class="n">${live().filter(t => t.list === l.id && !t.done).length || ''}</span></button>`).join('')}</div>` : ''; }).join(''))) +
+    `<button class="nav" data-act="newlist"><span>${IC('plus')}</span>New list</button>${projects().filter(p => !p.done).length ? '' : `<button class="nav" data-act="newproj"><span>${IC('proj')}</span>New project</button>`}<div class="sep"></div>` +
     `<button class="nav ${r === 'settings' ? 'on' : ''}" data-go="settings"><span>${IC('cog')}</span>Settings &amp; sync</button>`;
   const tabs = [['dash', 'Home', 'dash'], ['today', 'Today', 'sun'], ['planned', 'Planned', 'calev'], ['lists', 'Lists', 'list'], ['settings', 'More', 'cog']];
-  $('#tabs').innerHTML = tabs.map(([k, n, i]) => `<button class="${r === k || (k === 'lists' && (r.startsWith('list/') || r === 'all' || r === 'important' || r === 'done' || r === 'archive' || r === 'report' || r === 'avail')) ? 'on' : ''}" data-go="${k}"><b>${IC(i)}</b>${n}</button>`).join('');
+  $('#tabs').innerHTML = tabs.map(([k, n, i]) => `<button class="${r === k || (k === 'lists' && (r.startsWith('list/') || r === 'all' || r === 'important' || r === 'done' || r === 'archive' || r === 'report' || r === 'avail' || r === 'projects' || r.startsWith('project/'))) ? 'on' : ''}" data-go="${k}"><b>${IC(i)}</b>${n}</button>`).join('');
 }
 function render() { applyTheme(); renderNav(); renderView(); renderSync(); if (openId) renderDrawer(); afterRender(); }
 
@@ -279,7 +282,7 @@ function taskRow(t, opts = {}) {
   return `<div class="t k${kindOf(t)} ${t.done ? 'done' : ''} p${t.priority}" data-open="${t.id}">
     <button class="ck" data-done="${t.id}" aria-label="Complete">✓</button>
     <div class="tb"><div class="ti">${mk ? '<span class="ptm">Personal task</span>' : opts.hl ? hl(t.title, opts.hl) : esc(t.title)}</div>${opts.snip ? `<div class="snip">${opts.snip}</div>` : ''}
-      <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${mk ? '' : (t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : '') + steps}${t.myDay && !opts.noDay ? '<span>' + IC('sun') + ' My Day</span>' : ''}${mk ? '' : (opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : '') + t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? `<span>${IC('bell')}</span>` : ''}${mk ? '' : linkChips(t)}</div></div>
+      <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${mk ? '' : (t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : '') + steps}${t.myDay && !opts.noDay ? '<span>' + IC('sun') + ' My Day</span>' : ''}${mk ? '' : projChip(t, opts) + statusChip(t) + waitChip(t) + (opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : '') + t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? `<span>${IC('bell')}</span>` : ''}${mk ? '' : linkChips(t)}</div></div>
     ${opts.dash ? ptBtn(t) : ''}<button class="st ${t.star ? 'on' : ''}" data-star="${t.id}" aria-label="Important">${t.star ? '★' : '☆'}</button></div>`;
 }
 /* links Google attaches to a task (a Keep note, an email, a chat message…) — read-only, shown as chips */
@@ -312,7 +315,7 @@ function renderView() {
     h = `<h2 class="vt">All tasks</h2>` + lists().map(l => group(`<span style="color:${lcol(l)}">●</span> ${esc(l.name)}`, open.filter(t => t.list === l.id).sort(byDue))).join('') + (open.length ? '' : '<div class="empty">No open tasks 🎉</div>');
   } else if (r === 'list') {
     const l = listById(arg), items = live().filter(t => t.list === l.id);
-    h = `<h2 class="vt" style="color:${lcol(l)}">${esc(l.name)}</h2><p class="sub">${l.cal ? `<span class="hint">${IC('cal')} Google Calendar list${l.ro ? ' · read-only' : ''} — it can’t be renamed or deleted here. To stop showing it, untick it in Settings → Google Calendar.</span>` : `<button class="btn sm" data-act="renlist" data-id="${l.id}">Rename</button> <button class="btn sm danger" data-act="dellist" data-id="${l.id}">Delete list</button>`}</p><label class="hint" style="display:flex;gap:8px;align-items:center;margin:-4px 0 10px"><input type="checkbox" id="l-rep" data-id="${l.id}" ${l.noReport ? '' : 'checked'}> Include this list in the Weekly report (untick for personal lists)</label>` +
+    h = `<h2 class="vt" style="color:${lcol(l)}">${esc(l.name)}</h2><p class="sub">${l.cal ? `<span class="hint">${IC('cal')} Google Calendar list${l.ro ? ' · read-only' : ''} — it can’t be renamed or deleted here. To stop showing it, untick it in Settings → Google Calendar.</span>` : `<button class="btn sm" data-act="renlist" data-id="${l.id}">Rename</button> <button class="btn sm danger" data-act="dellist" data-id="${l.id}">Delete list</button>`}</p>${l.cal || !projects().length ? '' : `<label class="hint" style="display:flex;gap:8px;align-items:center;margin:-4px 0 10px">Project <select id="l-proj" data-id="${l.id}" class="hsel"><option value="">None</option>${projects().map(p => `<option value="${p.id}" ${l.project === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`}<label class="hint" style="display:flex;gap:8px;align-items:center;margin:-4px 0 10px"><input type="checkbox" id="l-rep" data-id="${l.id}" ${l.noReport ? '' : 'checked'}> Include this list in the Weekly report (untick for personal lists)</label>` +
       group('Open', items.filter(t => !t.done).sort(byDue)) + doneGroup(items.filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 30)) + (items.length ? '' : '<div class="empty">Empty list. Add a task above — it lands here when you add <code>#' + esc(l.name) + '</code>.</div>');
   } else if (r === 'done') {
     const items = live().filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 300), days = [];
@@ -323,6 +326,8 @@ function renderView() {
   else if (r === 'archive') h = viewArchive();
   else if (r === 'meetings') h = viewMeetings();
   else if (r === 'lists') h = viewLists();
+  else if (r === 'projects') h = viewProjects();
+  else if (r === 'project') h = viewProject(arg);
   else if (r === 'settings') h = viewSettings();
   view.innerHTML = h;
 }
@@ -726,8 +731,9 @@ function listCard(l) {
   const all = live().filter(t => t.list === l.id), o = all.filter(t => !t.done).length, pc = all.length ? Math.round((all.length - o) / all.length * 100) : 0;
   return `<button class="lcard" data-go="list/${l.id}"><div class="row" style="justify-content:space-between"><span><span style="color:${lcol(l)}">●</span> ${esc(l.name)}</span><span class="hint">${o} open</span></div></button>`;
 }
-function listSections() {
-  return [['w', lists().filter(l => !l.noReport)], ['p', lists().filter(l => l.noReport)]].filter(([, a]) => a.length)
+function listSections(f) {
+  const ls = f ? lists().filter(f) : lists();
+  return [['w', ls.filter(l => !l.noReport)], ['p', ls.filter(l => l.noReport)]].filter(([, a]) => a.length)
     .map(([k, a]) => `<div class="ksec k${k}"><div class="grp ksh">${kindName(k)} · ${a.length}</div><div class="grid">${a.map(listCard).join('')}</div></div>`).join('');
 }
 let doneOpen = false; // Completed section inside a list: collapsed until opened, remembered while the app is open
@@ -735,12 +741,149 @@ function doneGroup(items) {
   return items.length ? `<details class="dgrp" id="dgrp" ${doneOpen ? 'open' : ''}><summary class="grp">Completed · ${items.length}</summary><div class="card tg">${items.map(t => taskRow(t)).join('')}</div></details>` : '';
 }
 document.addEventListener('toggle', e => { if (e.target.id === 'dgrp') doneOpen = e.target.open; }, true);
+/* ---------- projects: a layer over lists and tasks ---------- */
+const projects = () => (db.projects || []).filter(p => !p.deleted);
+const projById = id => id ? (db.projects || []).find(p => p.id === id && !p.deleted) : null;
+const projOfList = l => (l && l.project && projById(l.project)) ? l.project : '';
+const projOf = t => (t.project && projById(t.project)) ? t.project : projOfList(db.lists.find(l => l.id === t.list));
+const projTasks = id => live().filter(t => !t.ce && !t.meeting && projOf(t) === id);
+const projLists = id => lists().filter(l => l.project === id);
+const pcol = p => kindColor(p.kind === 'p' ? 'p' : 'w');
+const HEALTH = { ok: 'On track', risk: 'At risk', blocked: 'Blocked' };
+const SEV = { blocked: 0, risk: 1, ok: 2 };
+const pMask = p => p.kind === 'p' && hideEv() && !evShow.has('j' + p.id);
+const shortDay = s => s ? dateOf(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+function projStats(p) {
+  const all = projTasks(p.id), open = all.filter(t => !t.done), td = todayStr();
+  const pct = all.length ? Math.round((all.length - open.length) / all.length * 100) : 0;
+  const blocked = open.filter(t => t.status === 'blocked'), late = open.filter(t => t.due && t.due < td);
+  const msLate = (p.ms || []).filter(m => !m.done && m.due && m.due < td);
+  let h = 'ok';
+  if (blocked.length) h = 'blocked'; else if (late.length || msLate.length || (p.due && p.due < td && open.length)) h = 'risk';
+  if (p.health) h = p.health;
+  const nextMs = (p.ms || []).filter(m => !m.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'))[0];
+  return { all, open, pct, health: h, blocked, late, nextMs, done: all.length - open.length };
+}
+const hpChip = h => `<span class="hp h-${h}">${HEALTH[h]}</span>`;
+const pbar = (pct, c) => `<span class="pbar"><i style="width:${pct}%;background:${c}"></i></span>`;
+const projChip = (t, opts = {}) => {
+  if (opts.noProj) return '';
+  const p = projById(projOf(t)); if (!p) return '';
+  return `<span class="pchip" style="--pc:${pcol(p)}" title="Project">${esc(p.name)}</span>`;
+};
+const statusChip = t => t.done || !t.status ? '' : `<span class="hp h-${t.status === 'blocked' ? 'blocked' : 'risk'}">${t.status === 'blocked' ? 'Blocked' : 'Doing'}</span>`;
+const waitChip = t => !t.done && t.wait ? `<span title="Waiting on">${IC('clock')} ${esc(t.wait)}</span>` : '';
+
+let projFilter = 'active';
+function projCard(p) {
+  const s = projStats(p), m = pMask(p), c = pcol(p);
+  const eye = p.kind === 'p' && hideEv() ? `<button class="evb ptb" data-act="ptog" data-id="j${p.id}" aria-label="${m ? 'Show' : 'Hide'}">${IC(m ? 'eye' : 'eyeoff')}</button>` : '';
+  const nm = m ? '<span class="ptm">Personal project</span>' : esc(p.name);
+  return `<div class="pcard" style="--pc:${c}" data-go="project/${p.id}"><div class="pch"><b>${nm}</b>${eye}${m ? '' : hpChip(s.health)}</div>
+    <div class="hint">${p.kind === 'p' ? 'Personal' : 'Work'}${p.due && !m ? ' · due ' + shortDay(p.due) : ''}</div>
+    <div class="pbw">${pbar(s.pct, c)}<span class="hint">${s.pct}%</span></div>
+    <div class="hint">${s.done} of ${s.all.length} tasks${s.nextMs && !m ? ` · ${IC('flag')} ${esc(s.nextMs.name)}${s.nextMs.due ? ', ' + shortDay(s.nextMs.due) : ''}` : ''}${!m && s.blocked.length ? ` · <span style="color:var(--bad)">${s.blocked.length} blocked</span>` : ''}</div></div>`;
+}
+function viewProjects() {
+  const all = projects(), act = all.filter(p => !p.done);
+  const show = projFilter === 'done' ? all.filter(p => p.done) : projFilter === 'w' ? act.filter(p => p.kind !== 'p') : projFilter === 'p' ? act.filter(p => p.kind === 'p') : act;
+  show.sort((a, b) => SEV[projStats(a).health] - SEV[projStats(b).health] || (a.due || '9').localeCompare(b.due || '9'));
+  const tab = (k, n, c) => `<button class="ptab ${projFilter === k ? 'on' : ''}" data-act="pftab" data-id="${k}">${n} ${c}</button>`;
+  return `<h2 class="vt">Projects</h2><p class="sub"><button class="btn pri sm" data-act="newproj">＋ New project</button></p>
+  <div class="ptabs">${tab('active', 'Active', act.length)}${tab('w', 'Work', act.filter(p => p.kind !== 'p').length)}${tab('p', 'Personal', act.filter(p => p.kind === 'p').length)}${tab('done', 'Completed', all.filter(p => p.done).length)}</div>
+  ${show.length ? `<div class="grid">${show.map(projCard).join('')}</div>` : `<div class="empty">${all.length ? 'Nothing here.' : 'No projects yet. A project groups lists and tasks, tracks progress and milestones, and shows up on your dashboard.'}</div>`}`;
+}
+function viewProject(id) {
+  const p = projById(id); if (!p) return '<h2 class="vt">Project</h2><div class="empty">That project was deleted or isn’t synced yet. <a href="#/projects">All projects</a></div>';
+  const s = projStats(p), td = todayStr(), c = pcol(p);
+  const left = p.due ? Math.ceil((dateOf(p.due) - dateOf(td)) / DAY) : null;
+  const dates = [p.start ? shortDay(p.start) : '', p.due ? shortDay(p.due) : ''].filter(Boolean).join(' to ');
+  const msl = (p.ms || []).slice().sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || 0);
+  const nextId = (s.nextMs || {}).id;
+  const grp = (title, arr, cls) => arr.length ? `<div class="grp ${cls || ''}">${title} · ${arr.length}</div><div class="card tg">${arr.map(t => taskRow(t, { noProj: true })).join('')}</div>` : '';
+  const blocked = s.open.filter(t => t.status === 'blocked'), rest = s.open.filter(t => t.status !== 'blocked').sort(byDue);
+  const doneL = s.all.filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 10);
+  const pls = projLists(p.id), free = lists().filter(l => !l.cal && !projOfList(l));
+  return `<h2 class="vt" style="color:${c}">${esc(p.name)}</h2>
+  <p class="sub">${p.kind === 'p' ? 'Personal' : 'Work'}${dates ? ' · ' + dates : ''}${left != null && !p.done ? ` · ${left < 0 ? Math.abs(left) + ' days late' : left + ' days left'}` : ''}${p.done ? ' · completed' : ''}
+    <button class="btn sm" data-act="editproj" data-id="${p.id}">Edit</button> <button class="btn sm" data-act="doneproj" data-id="${p.id}">${p.done ? 'Reopen' : 'Mark complete'}</button> <button class="btn sm" data-act="copyproj" data-id="${p.id}">${IC('note')} Copy status</button></p>
+  <div class="card pov"><div class="pbw big">${pbar(s.pct, c)}<b>${s.pct}%</b><span class="hint">${s.done} of ${s.all.length} tasks</span>
+    <select id="p-health" data-id="${p.id}" class="hsel" aria-label="Health">${[['', 'Health: auto (' + HEALTH[s.health] + ')'], ['ok', 'On track'], ['risk', 'At risk'], ['blocked', 'Blocked']].map(([v, n]) => `<option value="${v}" ${(p.health || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    ${msl.length ? `<div class="pms">${msl.map(m => `<div class="${m.done ? 'd' : m.id === nextId ? 'n' : ''}"><b>${esc(m.name)}</b><span>${m.due ? shortDay(m.due) : 'no date'}</span></div>`).join('')}</div>` : ''}
+    <details class="msed"><summary>Milestones${msl.length ? ' · ' + msl.length : ''}</summary>
+      ${msl.map(m => `<div class="msr"><input type="checkbox" data-msdone="${p.id}|${m.id}" ${m.done ? 'checked' : ''} aria-label="Done"><input class="msname" data-msname="${p.id}|${m.id}" value="${esc(m.name)}"><input type="date" data-msdate="${p.id}|${m.id}" value="${m.due || ''}"><button class="lkx" data-act="msdel" data-id="${p.id}|${m.id}" aria-label="Delete milestone">×</button></div>`).join('')}
+      <button class="btn sm" data-act="msadd" data-id="${p.id}">＋ Add milestone</button></details></div>
+  <div class="row padd"><input id="p-add" data-id="${p.id}" class="fld addin" placeholder="Add a task to this project and press Enter"></div>
+  ${grp('Blocked', blocked, 'bad')}${grp('Open', rest)}${s.all.length ? '' : '<div class="empty">No tasks yet. Add one above, or put a list in this project.</div>'}
+  ${doneL.length ? `<details class="pdone"><summary>Completed · ${s.done}</summary><div class="card tg">${doneL.map(t => taskRow(t, { noProj: true })).join('')}</div></details>` : ''}
+  <div class="grp">Lists in this project · ${pls.length}</div>
+  <div class="grid">${pls.map(l => `<div class="lcard pl"><button class="plink" data-go="list/${l.id}"><span style="color:${lcol(l)}">●</span> ${esc(l.name)}</button><span class="hint">${live().filter(t => t.list === l.id && !t.done).length} open</span><button class="lkx" data-act="pjunlist" data-id="${l.id}" title="Remove from project" aria-label="Remove from project">×</button></div>`).join('')}</div>
+  <div class="row padd"><button class="btn sm" data-act="pjnewlist" data-id="${p.id}">＋ New list in project</button>${free.length ? `<select id="p-addlist" data-id="${p.id}" class="hsel"><option value="">Add an existing list…</option>${free.map(l => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select>` : ''}</div>`;
+}
+function projectsCard() {
+  const act = projects().filter(p => !p.done); if (!act.length) return '';
+  const rows = act.map(p => [p, projStats(p)]).sort((a, b) => SEV[a[1].health] - SEV[b[1].health] || (a[0].due || '9').localeCompare(b[0].due || '9')).slice(0, 5);
+  return `<div class="card"><h3><span>${IC('proj')} Projects</span> <button class="btn sm" data-go="projects">See all</button></h3>${rows.map(([p, s]) => {
+    const m = pMask(p), c = pcol(p), eye = p.kind === 'p' && hideEv() ? `<button class="evb ptb" data-act="ptog" data-id="j${p.id}" aria-label="${m ? 'Show' : 'Hide'}">${IC(m ? 'eye' : 'eyeoff')}</button>` : '';
+    const nx = m ? [] : s.open.slice().sort((a, b) => (a.status === 'blocked') - (b.status === 'blocked') || byDue(a, b)).slice(0, 2);
+    return `<div class="pjr"><div class="pjh" data-go="project/${p.id}" style="--pc:${c}"><b>${m ? '<span class="ptm">Personal project</span>' : esc(p.name)}</b>${eye}${pbar(s.pct, c)}<span class="hint">${s.pct}%</span>${m ? '' : hpChip(s.health)}</div>
+      ${nx.map(t => `<div class="pjt"><button class="ck" data-done="${t.id}" aria-label="Complete">✓</button><a href="#" data-open="${t.id}">${esc(t.title)}</a>${statusChip(t)}<span class="d ${t.due && t.due < todayStr() ? 'od' : t.due === todayStr() ? 'td' : ''}">${t.due ? fmtDay(t.due) : ''}</span></div>`).join('')}
+      ${!m && (s.open.length > nx.length || s.nextMs) ? `<div class="hint pjm">${s.open.length > nx.length ? '+ ' + (s.open.length - nx.length) + ' more' : ''}${s.nextMs ? `${s.open.length > nx.length ? ' · ' : ''}${IC('flag')} ${esc(s.nextMs.name)}${s.nextMs.due ? ', ' + shortDay(s.nextMs.due) : ''}` : ''}</div>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+function projFields(t) {
+  const eff = projOf(t), own = t.project && projById(t.project) ? t.project : '', lp = projOfList(db.lists.find(l => l.id === t.list)), p = projById(eff);
+  return `<div class="two"><div class="fld"><label>Project</label><select id="f-proj"><option value="">${lp ? 'Same as list (' + esc(projById(lp).name) + ')' : 'None'}</option>${projects().filter(x => !x.done || x.id === own).map(x => `<option value="${x.id}" ${own === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+    <div class="fld"><label>Milestone</label><select id="f-ms" ${p && (p.ms || []).length ? '' : 'disabled'}><option value="">None</option>${p ? (p.ms || []).map(m => `<option value="${m.id}" ${t.ms === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('') : ''}</select></div></div>
+  ${eff ? `<div class="two"><div class="fld"><label>Status</label><select id="f-status">${[['', 'To do'], ['doing', 'Doing'], ['blocked', 'Blocked']].map(([v, n]) => `<option value="${v}" ${(t.status || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="fld"><label>Waiting on</label><input id="f-wait" value="${esc(t.wait || '')}" placeholder="Person or note"></div></div>` : ''}`;
+}
+function projDialog(p) {
+  const isNew = !p; p = p || { kind: 'w', ms: [], start: todayStr(), due: '' };
+  const free = lists().filter(l => !l.cal && (!projOfList(l) || (!isNew && l.project === p.id)));
+  const d = modal(`<h2>${isNew ? 'New project' : 'Edit project'}</h2>
+    <div class="fld"><label>Name</label><input id="pj-name" value="${esc(p.name || '')}" placeholder="e.g. Server upgrades"></div>
+    <div class="fld"><label>Type</label><select id="pj-kind"><option value="w" ${p.kind !== 'p' ? 'selected' : ''}>Work</option><option value="p" ${p.kind === 'p' ? 'selected' : ''}>Personal (masked on the dashboard)</option></select></div>
+    <div class="two"><div class="fld"><label>Start</label><input type="date" id="pj-start" value="${p.start || ''}"></div><div class="fld"><label>Due</label><input type="date" id="pj-due" value="${p.due || ''}"></div></div>
+    ${isNew ? '<div class="fld"><label>Milestones (one per line, optional)</label><textarea id="pj-ms" rows="3" placeholder="Plan&#10;Build&#10;Pilot cutover"></textarea></div>' : ''}
+    ${free.length ? `<div class="fld"><label>Lists in this project</label>${free.map(l => `<label class="hint pjchk"><input type="checkbox" class="pj-l" value="${l.id}" ${l.project === p.id ? 'checked' : ''}> ${esc(l.name)}</label>`).join('')}</div>` : ''}
+    <div class="row" style="justify-content:space-between">${isNew ? '<span></span>' : '<button class="btn danger" id="pj-del">Delete project</button>'}<span class="row"><button class="btn" id="pj-c">Cancel</button><button class="btn pri" id="pj-ok">${isNew ? 'Create project' : 'Save'}</button></span></div>`);
+  $('#pj-c', d).onclick = () => d.close();
+  if ($('#pj-del', d)) $('#pj-del', d).onclick = () => { if (!confirm(`Delete the project “${p.name}”? Its lists and tasks stay.`)) return; p.deleted = true; p.updated = Date.now(); d.close(); commit(); navTo('projects'); };
+  $('#pj-ok', d).onclick = () => {
+    const name = $('#pj-name', d).value.trim(); if (!name) return toast('Give the project a name');
+    if (isNew) { p.id = uid(); p.ms = ($('#pj-ms', d).value || '').split('\n').map(x => x.trim()).filter(Boolean).map(n => ({ id: uid(), name: n, due: '', done: false })); (db.projects = db.projects || []).push(p); }
+    p.name = name; p.kind = $('#pj-kind', d).value; p.start = $('#pj-start', d).value; p.due = $('#pj-due', d).value; p.updated = Date.now();
+    d.querySelectorAll('.pj-l').forEach(cb => { const l = db.lists.find(x => x.id === cb.value); if (!l) return; const want = cb.checked ? p.id : ''; if ((l.project || '') !== want) { l.project = want; l.updated = Date.now(); } });
+    d.close(); commit(); navTo('project/' + p.id);
+  };
+  $('#pj-name', d).focus();
+}
+let projOpen = new Set(), otherOpen = false;
+function projNav(r) {
+  const ps = projects().filter(p => !p.done); if (!ps.length) return null;
+  const cur = r.startsWith('project/') ? r.slice(8) : '', curList = r.startsWith('list/') ? r.slice(5) : '';
+  const curListProj = curList ? projOfList(db.lists.find(l => l.id === curList)) : '';
+  const lb = l => `<button class="nav sub ${r === 'list/' + l.id ? 'on' : ''}" data-go="list/${l.id}"><span class="dot" style="background:${lcol(l)}"></span>${esc(l.name)}<span class="n">${live().filter(t => t.list === l.id && !t.done).length || ''}</span></button>`;
+  const tree = ps.sort((a, b) => a.name.localeCompare(b.name)).map(p => {
+    const open = projOpen.has(p.id) || cur === p.id || curListProj === p.id, m = pMask(p) && false, c = pcol(p), s = projStats(p);
+    const nm = p.kind === 'p' && hideEv() && !evShow.has('j' + p.id) ? '<span class="ptm">Personal project</span>' : esc(p.name);
+    return `<div class="pnav"><div class="pnr"><button class="chv ${open ? 'open' : ''}" data-act="projtog" data-id="${p.id}" aria-label="Show lists">${IC('chev')}</button><button class="nav ${cur === p.id ? 'on' : ''}" data-go="project/${p.id}"><span class="sq" style="background:${c}"></span><span class="pn">${nm}</span><span class="hd h-${s.health}" title="${HEALTH[s.health]}"></span></button></div>${open ? projLists(p.id).map(lb).join('') || '<div class="hint pnone">No lists yet</div>' : ''}</div>`;
+  }).join('');
+  const other = lists().filter(l => !projOfList(l)), oo = otherOpen || (curList && !curListProj);
+  return `<div class="sep"></div><button class="sidelabel sl-btn ${r === 'projects' ? 'on' : ''}" data-go="projects">Projects</button>${tree}
+    <button class="nav" data-act="newproj"><span>${IC('plus')}</span>New project</button>
+    <div class="sep"></div><button class="sidelabel sl-btn" data-act="othertog">${IC('chev', oo ? 'open' : '')} Other lists · ${other.length}</button>${oo ? other.map(lb).join('') : ''}`;
+}
+
 function viewLists() {
   const c = counts();
   const quick = [['all', 'All tasks', 'list', c.all], ['important', 'Important', 'star', c.important], ['done', 'Completed', 'cdone', ''], ['archive', 'Archive', 'arch', arcCache.length || ''], ['report', 'Weekly report', 'rep', ''], ['avail', 'Availability', 'clock', '']];
-  return `<h2 class="vt">Lists</h2><p class="sub"><button class="btn pri sm" data-act="newlist">＋ New list</button></p>
+  const pj = projects().filter(p => !p.done);
+  return `<h2 class="vt">Lists</h2><p class="sub"><button class="btn pri sm" data-act="newlist">＋ New list</button> <button class="btn sm" data-act="newproj">＋ New project</button></p>
+  ${pj.length ? `<div class="grp ksh">Projects · ${pj.length}</div><div class="grid">${pj.map(projCard).join('')}</div>` : ''}
   <div class="grid">${quick.map(([k, n, i, cnt]) => `<button class="lcard" data-go="${k}"><div class="row" style="justify-content:space-between"><span>${IC(i)} ${n}</span><span class="hint">${cnt}</span></div></button>`).join('')}<a class="lcard" href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer"><div class="row" style="justify-content:space-between"><span>${IC('cal')} Google Calendar</span><span class="hint">${IC('ext')}</span></div></a></div>
-  ${listSections()}
+  ${pj.length ? `<div class="grp ksh">Other lists</div>` : ''}${listSections(pj.length ? (l => !projOfList(l)) : null)}
   <p class="hint" style="margin-top:12px">Open a list to rename or delete it.</p>`;
 }
 
@@ -858,6 +1001,7 @@ function viewDash() {
   <div class="grid cols"><div class="grid">
     ${nextCard}
     <div class="card"><h3>Focus <button class="btn sm" data-go="today">See all</button></h3>${focus.length ? `<div class="tg">${focus.map(t => taskRow(t, { noDay: true, dash: true })).join('')}</div>` : '<div class="empty">All clear — nothing due today.</div>'}</div>
+    ${projectsCard()}
     <div class="card"><h3><span>${IC('star')} Important</span> <button class="btn sm" data-go="important">See all</button></h3>${starred.length ? `<div class="tg">${starred.slice(0, 6).map(t => taskRow(t, { dash: true })).join('')}</div>${starred.length > 6 ? `<div class="hint" style="padding-top:8px">+${starred.length - 6} more</div>` : ''}` : '<div class="empty">Tap ☆ on any task to pin it here.</div>'}</div>
     ${unsched.length ? schedCard(unsched) : ''}
   </div><div class="grid">
@@ -936,6 +1080,7 @@ function renderDrawer() {
     <div class="fld"><label>Repeat</label><select id="f-repeat">${[['', 'Never'], ['daily', 'Daily'], ['weekdays', 'Weekdays'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']].map(([v, n]) => `<option value="${v}" ${t.repeat === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
   <div class="two"><div class="fld"><label>Priority</label><select id="f-pri">${['None', 'Low', 'Medium', 'High'].map((n, i) => `<option value="${i}" ${t.priority === i ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fld"><label>List</label><select id="f-list">${listOpts(t.list)}</select><div class="hint dkind"><i></i>${kindName(kindOf(t))} · set by the list, change it in the list’s own settings</div></div></div>
+  ${projects().length && !t.ce ? projFields(t) : ''}
   <div class="fld"><label>Tags (comma separated)</label><input id="f-tags" value="${esc(t.tags.join(', '))}"></div>
   <div class="fld"><label>Notes</label><div id="f-notesv" class="notesv" hidden></div><textarea id="f-notes">${esc(t.notes)}</textarea></div>
   ${(() => { const cu = t.ce ? calLink(t) : (t.meeting && t.meeting.cal) || '', chips = linkChips(t, true); return cu || chips ? `<div class="fld"><label>Linked from Google</label><div class="lkrow">${cu ? `<a class="lk big" href="${esc(cu)}" target="_blank" rel="noopener noreferrer" title="Open this event in Google Calendar">${IC('cal')} Open Google Calendar event</a>` : ''}${chips}</div></div>` : ''; })()}
@@ -972,13 +1117,17 @@ function drawerChange(e) {
   else if (id === 'f-repeat') t.repeat = e.target.value;
   else if (id === 'f-pri') t.priority = Number(e.target.value);
   else if (id === 'f-list') t.list = e.target.value;
+  else if (id === 'f-proj') { t.project = e.target.value; t.ms = ''; if (!projOf(t)) { t.status = ''; t.wait = ''; } }
+  else if (id === 'f-ms') t.ms = e.target.value;
+  else if (id === 'f-status') t.status = e.target.value;
+  else if (id === 'f-wait') t.wait = e.target.value.trim();
   else if (id === 'f-tags') t.tags = e.target.value.split(',').map(x => x.trim().replace(/^@/, '').toLowerCase()).filter(Boolean);
   else if (id === 'f-notes') { const old = t.notes, nv = e.target.value; captureLinks(t, old); const oldU = new Set(taskLinks({ notes: old }, true).map(l => l.url)); if (t.nolinks) { const fresh = taskLinks({ notes: nv }, true).map(l => l.url).filter(u => !oldU.has(u)); t.nolinks = t.nolinks.filter(u => !fresh.includes(u)); if (!t.nolinks.length) delete t.nolinks; } t.notes = nv; captureLinks(t, nv); }
   else if (e.target.dataset.step != null) t.steps[+e.target.dataset.step].done = e.target.checked;
   else if (e.target.dataset.steptext != null) t.steps[+e.target.dataset.steptext].t = e.target.value;
   else return;
   touch(t); persist(); renderNav(); renderView(); scheduleSync();
-  if (e.target.dataset.step != null || id === 'f-list') renderDrawer(); // the list decides the Work / Personal stripe
+  if (e.target.dataset.step != null || id === 'f-list' || id === 'f-proj' || id === 'f-status') renderDrawer(); // the list decides the Work / Personal stripe
 }
 
 /* ================= dialogs ================= */
@@ -1258,6 +1407,11 @@ function settingsChange(e) {
   if (id === 'k-hideev') { db.prefs.hideEv = e.target.checked; db.prefs.updated = Date.now(); evShow.clear(); persist(); scheduleSync(); render(); return; }
   if (id === 'k-shade') { db.prefs.shades = e.target.checked; db.prefs.updated = Date.now(); persist(); scheduleSync(); render(); return; }
   if (id === 'k-work' || id === 'k-pers') { if (!HEX.test(e.target.value)) return; db.prefs[id === 'k-work' ? 'workColor' : 'persColor'] = e.target.value; db.prefs.updated = Date.now(); persist(); scheduleSync(); applyTheme(); toast((id === 'k-work' ? 'Work' : 'Personal') + ' colour saved'); return; }
+  if (id === 'p-health') { const p = projById(e.target.dataset.id); if (p) { p.health = e.target.value; p.updated = Date.now(); commit(); } return; }
+  if (id === 'p-addlist') { const p = projById(e.target.dataset.id), l = db.lists.find(x => x.id === e.target.value); if (p && l) { l.project = p.id; l.updated = Date.now(); commit(); } return; }
+  if (id === 'l-proj') { const l = db.lists.find(x => x.id === e.target.dataset.id); if (l) { l.project = e.target.value; l.updated = Date.now(); commit(); } return; }
+  const msd = e.target.dataset;
+  if (msd.msdone || msd.msdate || msd.msname) { const [pid, mid] = (msd.msdone || msd.msdate || msd.msname).split('|'), p = projById(pid), m = p && (p.ms || []).find(x => x.id === mid); if (m) { if (msd.msdone) m.done = e.target.checked; else if (msd.msdate) m.due = e.target.value; else if (e.target.value.trim()) m.name = e.target.value.trim(); p.updated = Date.now(); commit(); } return; }
   if (id === 'l-rep') { const l = db.lists.find(x => x.id === e.target.dataset.id); if (l) { l.noReport = !e.target.checked; l.updated = Date.now(); commit(); toast(l.noReport ? 'Hidden from the Weekly report' : 'Included in the Weekly report'); } return; }
   if (id.startsWith('cs-')) {
     const c = (settings.calList || [])[+id.slice(3)]; if (!c) return;
@@ -1288,7 +1442,7 @@ function settingsChange(e) {
 
 /* ================= sync: merge ================= */
 function merge(local, remote) {
-  const out = { lists: [], tasks: [], prefs: local.prefs };
+  const out = { lists: [], tasks: [], projects: [], prefs: local.prefs };
   let localNewer = false, remoteNewer = false;
   const mergeArr = (a, b, key) => {
     const mb = new Map((b || []).map(x => [x.id, x])), ma = new Map(a.map(x => [x.id, x])), res = [];
@@ -1299,7 +1453,7 @@ function merge(local, remote) {
     });
     return res;
   };
-  out.lists = mergeArr(local.lists, remote && remote.lists); out.tasks = mergeArr(local.tasks, remote && remote.tasks);
+  out.projects = mergeArr(local.projects || [], remote && remote.projects); out.lists = mergeArr(local.lists, remote && remote.lists); out.tasks = mergeArr(local.tasks, remote && remote.tasks);
   if (remote && remote.prefs && (remote.prefs.updated || 0) > (local.prefs.updated || 0)) { out.prefs = { ...DEF_PREFS, ...remote.prefs }; remoteNewer = true; }
   else if (!remote || (local.prefs.updated || 0) > ((remote.prefs || {}).updated || 0)) localNewer = true;
   const cut = Date.now() - 30 * DAY;
@@ -1805,7 +1959,7 @@ document.addEventListener('click', e => {
   if (t.closest('a.lk')) { e.stopPropagation(); return; } // links to Keep / email open in a new tab without opening the task
   if (syncOpen && !t.closest('.schipw')) { syncOpen = false; if (route()[0] === 'dash') renderView(); }
   const stg = t.closest('[data-act=synctog]'); if (stg) { e.preventDefault(); e.stopPropagation(); syncOpen = !syncOpen; renderView(); return; }
-  const pt = t.closest('[data-act=ptog]'); if (pt) { e.preventDefault(); e.stopPropagation(); const k = pt.dataset.id; evShow.has(k) ? evShow.delete(k) : evShow.add(k); renderView(); return; }
+  const pt = t.closest('[data-act=ptog]'); if (pt) { e.preventDefault(); e.stopPropagation(); const k = pt.dataset.id; evShow.has(k) ? evShow.delete(k) : evShow.add(k); renderNav(); renderView(); return; }
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
   const rl = t.closest('[data-rmlink]'); if (rl) { e.preventDefault(); e.stopPropagation(); const tk = byId(openId); if (tk) rmStoredLink(tk, rl.dataset.rmlink); return; }
   const ar = t.closest('[data-act=archiveDone],[data-act=arcsync],[data-act=arcmore],[data-act=arctab],[data-act=arccopy],[data-act=mtgtog],[data-act=evtog],[data-act=tkprev],[data-act=tknext]');
@@ -1833,6 +1987,17 @@ function doAct(a, id) {
   else if (a === 'myday') { const x = byId(id); x.myDay = !x.myDay; touch(x); commit(); }
   else if (a === 'duenow') { const x = byId(openId); if (!x || x.ce) return; const n = new Date(); x.due = ymd(n); x.time = `${p2(n.getHours())}:${p2(n.getMinutes())}`; x.remind = null; touch(x); commit(); toast('Set to now'); } // no reminder: it is already "now"
   else if (a === 'addprep') { const x = byId(id); if (x.ce) return; x.steps = db.prefs.steps.map(s => ({ t: s, done: false })); touch(x); commit(); }
+  else if (a === 'newproj') projDialog(null);
+  else if (a === 'editproj') projDialog(projById(id));
+  else if (a === 'pftab') { projFilter = id; renderView(); }
+  else if (a === 'projtog') { projOpen.has(id) ? projOpen.delete(id) : projOpen.add(id); renderNav(); }
+  else if (a === 'othertog') { otherOpen = !otherOpen; renderNav(); }
+  else if (a === 'doneproj') { const p = projById(id); if (p) { p.done = !p.done; p.updated = Date.now(); commit(); toast(p.done ? 'Project marked complete' : 'Project reopened'); } }
+  else if (a === 'copyproj') { const p = projById(id); if (p) { const s = projStats(p); const txt = `${p.name} — ${s.pct}% (${s.done} of ${s.all.length} tasks), ${HEALTH[s.health].toLowerCase()}${p.due ? ', due ' + shortDay(p.due) : ''}.` + (s.blocked.length ? '\nBlocked: ' + s.blocked.map(t => t.title + (t.wait ? ' (waiting on ' + t.wait + ')' : '')).join('; ') : '') + (s.nextMs ? `\nNext milestone: ${s.nextMs.name}${s.nextMs.due ? ', ' + shortDay(s.nextMs.due) : ''}` : ''); (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('Status copied'), () => toast(txt)); } }
+  else if (a === 'msadd') askName('New milestone', '', v => { const p = projById(id); if (p) { (p.ms = p.ms || []).push({ id: uid(), name: v, due: '', done: false }); p.updated = Date.now(); commit(); } });
+  else if (a === 'msdel') { const [pid, mid] = id.split('|'), p = projById(pid); if (p && confirm('Delete this milestone?')) { p.ms = (p.ms || []).filter(m => m.id !== mid); live().filter(t => t.ms === mid).forEach(t => { t.ms = ''; touch(t); }); p.updated = Date.now(); commit(); } }
+  else if (a === 'pjunlist') { const l = db.lists.find(x => x.id === id); if (l) { l.project = ''; l.updated = Date.now(); commit(); } }
+  else if (a === 'pjnewlist') askName('New list in this project', '', v => { const l = { id: uid(), name: v, color: COLORS[lists().length % COLORS.length], project: id, updated: Date.now() }; db.lists.push(l); commit(); });
   else if (a === 'newlist') askName('New list', '', v => { const l = { id: uid(), name: v, color: COLORS[lists().length % COLORS.length], updated: Date.now() }; db.lists.push(l); commit(); navTo('list/' + l.id); });
   else if (a === 'renlist') { if (listById(id).cal) return toast('Calendar lists can’t be renamed here'); askName('Rename list', listById(id).name, v => { const l = listById(id); l.name = v; l.updated = Date.now(); commit(); }); }
   else if (a === 'dellist') {
@@ -1870,6 +2035,7 @@ document.addEventListener('change', e => { if (e.target.dataset && e.target.data
 function handleChange(e) { if ($('#drawer').contains(e.target)) drawerChange(e); else if ($('#view').contains(e.target)) settingsChange(e); }
 document.addEventListener('keydown', e => {
   if (e.target.id === 'f-newstep' && e.key === 'Enter' && e.target.value.trim()) { const t = byId(openId); if (t.ce) return; t.steps.push({ t: e.target.value.trim(), done: false }); touch(t); commit(); setTimeout(() => $('#f-newstep')?.focus(), 0); }
+  else if (e.target.id === 'p-add' && e.key === 'Enter' && e.target.value.trim()) { const p = projById(e.target.dataset.id); if (p) { const pl = projLists(p.id)[0]; const t = newTask({ title: e.target.value.trim(), list: pl ? pl.id : assignable()[0].id, project: pl ? '' : p.id, source: 'project' }); db.tasks.push(t); e.target.value = ''; commit(); } }
   else if (e.target.id === 'f-title' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
   else if (e.target.id === 'sq' && e.key === 'Escape') { q = ''; e.target.value = ''; $('#sres').innerHTML = resultsHTML(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); goSearch(); }
