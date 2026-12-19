@@ -194,3 +194,6 @@ Sidebar: "Other lists" is now just **Lists**, and its **New list** button only s
 
 ### 2026.12.19-f
 Phone: dashboard cards can no longer be pushed wider than the screen by a long project name or meeting title (the single column now shrinks to fit).
+
+### 2026.12.20-a
+Settings: the Backup tab is now **Data & backup** and starts with a **Storage** card showing how much space DennisDo uses on this device (tasks & settings, archive, offline app files) and in your Google Drive app folder. Counts only this app.

@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.19-f'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.20-a'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -1421,7 +1421,7 @@ function appearanceCard() {
     <p class="hint">Every style has a light and a dark version. Auto follows the device. The ${'◐'} button at the top also switches light and dark.</p></div>`;
 }
 /* Settings sections: Personalization, Cloud sync, Backup, About (desktop: side menu; phone: short list, tap to open) */
-const SETSECS = [['pers', 'Personalization', '◐', 'Name, style, colours, defaults'], ['sync', 'Cloud sync', '☁', ''], ['backup', 'Backup', '⇩', 'Export and import'], ['about', 'About', 'ⓘ', '']];
+const SETSECS = [['pers', 'Personalization', '◐', 'Name, style, colours, defaults'], ['sync', 'Cloud sync', '☁', ''], ['backup', 'Data &amp; backup', '⇩', 'Storage, export and import'], ['about', 'About', 'ⓘ', '']];
 let setSec = (() => { try { return LSX.getItem('dennisdo.setsec'); } catch (e) { return null; } })() || 'pers', setOpen = false;
 function setSection(k, open) { if (SETSECS.some(x => x[0] === k)) { setSec = k; try { LSX.setItem('dennisdo.setsec', k); } catch (e) {} } setOpen = !!open; }
 function settingsNav() {
@@ -1433,7 +1433,45 @@ function settingsNav() {
   <div class="smenu ${setOpen ? 'open' : ''}">${SETSECS.map(([k, n, i]) => `<button data-act="setsec" data-id="${k}" data-drill="1"><span class="si">${i}</span><span class="sm"><b>${n}${dot(k)}</b><small>${esc(sub(k))}</small></span><span class="sc">›</span></button>`).join('')}</div>
   <button class="sback ${setOpen ? 'open' : ''}" data-act="setback">‹ Settings</button>`;
 }
+
+// ---- Storage usage (this app's data only) ----
+let stor = null, storBusy = false, storAt = 0;
+const fmtB = n => n == null ? '–' : n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+const byteLen = v => { try { return new Blob([typeof v === 'string' ? v : JSON.stringify(v)]).size; } catch (e) { return 0; } };
+async function storCalc(force) {
+  if (storBusy || (!force && Date.now() - storAt < 20000)) return;
+  storBusy = true; storAt = Date.now();
+  const o = { local: { core: 0, arc: 0, app: null }, drive: null };
+  try { [LS_DB, LS_SET, LS_FIRED, LS_CAL, LS_GT].forEach(k => { const v = LSX.getItem(k); if (v) o.local.core += byteLen(v); }); } catch (e) {}
+  try { if (ARC.ok) { const [a, r, p] = await Promise.all([ARC.all(), ARC.all('reports'), ARC.all('projects')]); o.local.arc = byteLen(a) + byteLen(r) + byteLen(p); } } catch (e) {}
+  try { if (navigator.storage && navigator.storage.estimate) { const u = (await navigator.storage.estimate()).usage; if (u != null) o.local.app = Math.max(0, u - o.local.core - o.local.arc); } } catch (e) {}
+  if (settings.clientId && settings.gConnected) {
+    try {
+      await gToken(false);
+      const r = await gfetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&pageSize=100&fields=files(name,size,modifiedTime)');
+      if (r.ok) { const j = await r.json(), fs = j.files || []; o.drive = { data: 0, arc: 0, n: fs.length, at: fs.reduce((m, f) => Math.max(m, Date.parse(f.modifiedTime) || 0), 0) };
+        fs.forEach(f => { const z = +f.size || 0; if (f.name === ARC_FILE) o.drive.arc += z; else o.drive.data += z; }); }
+      else o.driveErr = 'Drive said ' + r.status;
+    } catch (e) { o.driveErr = 'Reconnect Google to read this'; }
+  }
+  stor = o; storBusy = false;
+  const el = document.getElementById('stor-body'); if (el) el.innerHTML = storBody();
+}
+function storBody() {
+  if (!stor) return '<p class="hint">Calculating…</p>';
+  const L = stor.local, lt = L.core + L.arc + (L.app || 0) || 1, D = stor.drive, dt = D ? D.data + D.arc || 1 : 1;
+  const bar = (parts, tot) => `<div class="stbar">${parts.map(([c, v]) => `<i style="width:${(v / tot * 100).toFixed(1)}%;background:${c}"></i>`).join('')}</div>`;
+  const leg = parts => `<p class="hint stleg">${parts.map(([c, v, n]) => `<span><b style="background:${c}"></b>${n} ${fmtB(v)}</span>`).join('')}</p>`;
+  const lp = [['#378ADD', L.core, 'Tasks &amp; settings'], ['#1D9E75', L.arc, 'Archive']]; if (L.app != null) lp.push(['#B3B3B3', L.app, 'App files']);
+  const dp = D ? [['#378ADD', D.data, 'Tasks'], ['#1D9E75', D.arc, 'Archive']] : [];
+  return `<div class="strow"><span>This device</span><b>${fmtB(lt === 1 && !L.core ? 0 : L.core + L.arc + (L.app || 0))}</b></div>${bar(lp, lt)}${leg(lp)}
+  <div class="stsep"></div>
+  <div class="strow"><span>Google Drive</span><b>${D ? fmtB(D.data + D.arc) : '–'}</b></div>
+  ${D ? bar(dp, dt) + leg(dp) + `<p class="hint">Hidden app folder · ${D.n} file${D.n === 1 ? '' : 's'}${D.at ? ' · updated ' + new Date(D.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}</p>` : `<p class="hint">${esc(stor.driveErr || 'Not connected')}</p>`}
+  <div class="row" style="margin-top:10px"><button class="btn" data-act="storcalc">Recalculate</button><span class="hint">Counts only DennisDo data.</span></div>`;
+}
 function viewSettings() {
+  if (setSec === 'backup') setTimeout(() => storCalc(), 0);
   const origin = location.origin.startsWith('http') ? location.origin : '(host the app on https first)';
   const notif = 'Notification' in window ? Notification.permission : 'unsupported';
   return `<h2 class="vt">Settings &amp; sync</h2>${settingsNav()}<div class="sset ${setOpen ? 'open' : ''}" data-sec="${setSec}"><div class="grid sbody" style="max-width:760px">
@@ -1469,6 +1507,7 @@ function viewSettings() {
     <div class="fld"><label>Time used when a task has a date but no time</label><input type="time" id="p-time" value="${db.prefs.defaultTime}"></div>
     <div class="fld"><label>Meeting prep checklist template (one step per line)</label><textarea id="p-steps">${esc(db.prefs.steps.join('\n'))}</textarea></div></div>
   <div class="card sect" data-sec="about" style="order:1"><h3>About</h3><p class="hint">Version <b>${APP_VERSION}</b>. If this doesn't match the newest version you uploaded, this device is still showing an older copy — close the app completely and reopen it.</p></div>
+  <div class="card sect" data-sec="backup" style="order:0"><h3>Storage</h3><div id="stor-body">${storBody()}</div></div>
   <div class="card sect" data-sec="backup" style="order:2"><h3>Archive</h3><p class="hint">Completed tasks older than ${ARC_DAYS} days move here automatically, and you can archive everything completed from the Completed page. Archived tasks are read-only and are backed up (one way) to a single file in your Google Drive app folder.</p><p>${arcStatus()}</p><button class="btn" data-go="archive">Open the archive</button></div>
   <div class="card sect" data-sec="backup" style="order:1"><h3>Your data</h3><div class="row"><button class="btn" data-act="export">Export JSON backup</button><label class="btn">Import JSON backup<input type="file" id="importJson" accept="application/json,.json" hidden></label><label class="btn">Import .ics invites<input type="file" id="importIcs" accept=".ics,text/calendar" hidden></label></div></div></div></div>`;
 }
@@ -2108,6 +2147,7 @@ function doAct(a, id) {
   else if (a === 'gdisconnect') { const old = tok; tokClear(); settings.gConnected = false; saveSettings(); try { google.accounts.oauth2.revoke(old); } catch {} render(); toast('Disconnected. Your local data is kept.'); }
   else if (a === 'notify') { if (!('Notification' in window)) return toast('Notifications aren’t supported here — on iPhone, add the app to the Home Screen first'); Notification.requestPermission().then(() => render()); }
   else if (a === 'testnotify') notify('DennisDo test', 'If you can see this, alerts work on this device.');
+  else if (a === 'storcalc') { storCalc(true); toast('Recalculating…'); }
   else if (a === 'export') Promise.all([ARC.all(), ARC.all('reports')]).then(([arc, rps]) => { const b = new Blob([JSON.stringify({ ...db, archive: arc.map(({ bk, ...o }) => o), archiveReports: rps.map(({ bk, ...o }) => o) }, null, 2)], { type: 'application/json' }), u = URL.createObjectURL(b), l = document.createElement('a'); l.href = u; l.download = `dennisdo-backup-${todayStr()}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); });
 }
 document.addEventListener('input', e => { const ds = e.target.dataset; if (ds && ds.msi != null && msDraft[+ds.msi]) { const m = msDraft[+ds.msi], f = ds.msf; if (f === 'done') { m.done = e.target.checked; renderView(); return; } m[f] = f === 'pct' ? Math.max(0, Math.min(100, Math.round(+e.target.value || 0))) : e.target.value; return; } if (e.target.id === 'p-note') { noteDraft = e.target.value; return; } if (e.target.id === 'sq') { q = e.target.value; $('#sres').innerHTML = resultsHTML(); } if (e.target.id === 'f-notes') autosize(e.target); if (e.target.id === 'f-title') autosize(e.target, 0); if (e.target.id === 'p-name') { const v = $('#p-preview'); if (v) v.textContent = e.target.value.trim() || 'Dennis'; } });
