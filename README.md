@@ -180,3 +180,8 @@ A project is a layer over your lists and tasks (nothing is moved or copied).
 - **Copy status** opens a small dialog: tick Milestones, the latest note, and any of your open tasks to add to the text, preview it, then Copy.
 - **Mark complete** moves the project to the **Archive → Projects** tab: read-only, saved to the archive first, backed up to Drive once, and no longer synced as a live project. Its lists go back to Other lists.
 - Sidebar: lists keep the colour strip and the Work / Personal grouping, inside projects and under Other lists.
+
+### 2026.12.19-c
+- The sidebar **Projects** group is collapsible (chevron on its label) and starts collapsed; an **All** link opens the Projects page. It opens by itself when you're on a project or one of its lists.
+- On the dashboard each project's tasks are collapsible and start collapsed (chevron beside the name). Collapsed rows still show progress, health, "N open tasks" and the next milestone.
+- Fixed: the eye on a personal project row on the dashboard no longer opens the project.

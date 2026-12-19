@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.19-b'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.19-c'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -263,6 +263,7 @@ function counts() {
 function renderNav() {
   setTitle();
   const r = route()[0] + (route()[1] ? '/' + route()[1] : ''), c = counts();
+  if (r !== navLast) { if (r.startsWith('project/')) projSec = null; navLast = r; }
   $('#side').innerHTML = `<h1>${esc(userName())}<span>Do</span></h1>` +
     VIEWS.map(([k, n, i]) => `<button class="nav ${r === k ? 'on' : ''}" data-go="${k}"><span>${IC(i)}</span>${n}${c[k] ? `<span class="n">${c[k]}</span>` : ''}</button>`).join('') +
     `<a class="nav" href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer" title="Open Google Calendar in a new tab"><span>${IC('cal')}</span>Google Calendar<span class="n">${IC('ext')}</span></a>` +
@@ -893,10 +894,10 @@ function projectsCard() {
   const rows = act.map(p => [p, projStats(p)]).sort((a, b) => SEV[a[1].health] - SEV[b[1].health] || (a[0].due || '9').localeCompare(b[0].due || '9')).slice(0, 5);
   return `<div class="card"><h3><span>${IC('proj')} Projects</span> <button class="btn sm" data-go="projects">See all</button></h3>${rows.map(([p, s]) => {
     const m = pMask(p), c = pcol(p), eye = p.kind === 'p' && hideEv() ? `<button class="evb ptb" data-act="ptog" data-id="j${p.id}" aria-label="${m ? 'Show' : 'Hide'}">${IC(m ? 'eye' : 'eyeoff')}</button>` : '';
-    const nx = m ? [] : s.open.slice().sort((a, b) => (a.status === 'blocked') - (b.status === 'blocked') || byDue(a, b)).slice(0, 2);
-    return `<div class="pjr"><div class="pjh" data-go="project/${p.id}" style="--pc:${c}"><b>${m ? '<span class="ptm">Personal project</span>' : esc(p.name)}</b>${eye}${pbar(s.pct, c)}<span class="hint">${s.pct}%</span>${m ? '' : hpChip(s.health)}</div>
+    const nx = m || !dashPj.has(p.id) ? [] : s.open.slice().sort((a, b) => (a.status === 'blocked') - (b.status === 'blocked') || byDue(a, b)).slice(0, 2);
+    return `<div class="pjr"><div class="pjh" data-go="project/${p.id}" style="--pc:${c}">${m ? '' : `<button class="chv ${dashPj.has(p.id) ? 'open' : ''}" data-act="pjdtog" data-id="${p.id}" aria-label="${dashPj.has(p.id) ? 'Hide tasks' : 'Show tasks'}">${IC('chev')}</button>`}<b>${m ? '<span class="ptm">Personal project</span>' : esc(p.name)}</b>${eye}${pbar(s.pct, c)}<span class="hint">${s.pct}%</span>${m ? '' : hpChip(s.health)}</div>
       ${nx.map(t => `<div class="pjt"><button class="ck" data-done="${t.id}" aria-label="Complete">✓</button><a href="#" data-open="${t.id}">${esc(t.title)}</a>${statusChip(t)}<span class="d ${t.due && t.due < todayStr() ? 'od' : t.due === todayStr() ? 'td' : ''}">${t.due ? fmtDay(t.due) : ''}</span></div>`).join('')}
-      ${!m && (s.open.length > nx.length || s.nextMs) ? `<div class="hint pjm">${s.open.length > nx.length ? '+ ' + (s.open.length - nx.length) + ' more' : ''}${s.nextMs ? `${s.open.length > nx.length ? ' · ' : ''}${IC('flag')} ${esc(s.nextMs.name)}${s.nextMs.due ? ', ' + shortDay(s.nextMs.due) : ''}` : ''}</div>` : ''}</div>`;
+      ${!m && (s.open.length || s.nextMs) ? `<div class="hint pjm">${dashPj.has(p.id) ? (s.open.length > nx.length ? '+ ' + (s.open.length - nx.length) + ' more' : '') : s.open.length + ' open task' + (s.open.length === 1 ? '' : 's')}${s.nextMs ? `${(dashPj.has(p.id) ? s.open.length > nx.length : s.open.length) ? ' · ' : ''}${IC('flag')} ${esc(s.nextMs.name)}${s.nextMs.due ? ', ' + shortDay(s.nextMs.due) : ''}` : ''}</div>` : ''}</div>`;
   }).join('')}</div>`;
 }
 function projFields(t) {
@@ -927,7 +928,8 @@ function projDialog(p) {
   };
   $('#pj-name', d).focus();
 }
-let projOpen = new Set(), otherOpen = false;
+let navLast = '', projOpen = new Set(), otherOpen = false, projSec = null, dashPj = new Set(); // projSec: null = automatic (collapsed unless you're inside a project)
+const projSecOpen = () => projSec != null ? projSec : /^(project\/|list\/)/.test(route()[0] + '/' + (route()[1] || '')) && (route()[0] === 'project' || !!projOfList(db.lists.find(l => l.id === route()[1])));
 function projNav(r) {
   const ps = projects().filter(p => !p.done); if (!ps.length) return null;
   const cur = r.startsWith('project/') ? r.slice(8) : '', curList = r.startsWith('list/') ? r.slice(5) : '';
@@ -940,8 +942,7 @@ function projNav(r) {
     return `<div class="pnav"><div class="pnr"><button class="chv ${open ? 'open' : ''}" data-act="projtog" data-id="${p.id}" aria-label="Show lists">${IC('chev')}</button><button class="nav ${cur === p.id ? 'on' : ''}" data-go="project/${p.id}"><span class="sq" style="background:${c}"></span><span class="pn">${nm}</span><span class="hd h-${s.health}" title="${HEALTH[s.health]}"></span></button></div>${open ? kg(projLists(p.id), false) || '<div class="hint pnone">No lists yet</div>' : ''}</div>`;
   }).join('');
   const other = lists().filter(l => !projOfList(l)), oo = otherOpen || (curList && !curListProj);
-  return `<div class="sep"></div><button class="sidelabel sl-btn ${r === 'projects' ? 'on' : ''}" data-go="projects">Projects</button>${tree}
-    <button class="nav" data-act="newproj"><span>${IC('plus')}</span>New project</button>
+  return `<div class="sep"></div><div class="slrow"><button class="sidelabel sl-btn" data-act="projsec" aria-expanded="${projSecOpen()}">${IC('chev', projSecOpen() ? 'open' : '')} Projects · ${ps.length}</button><button class="sl-all ${r === 'projects' ? 'on' : ''}" data-go="projects">All</button></div>${projSecOpen() ? tree + `<button class="nav" data-act="newproj"><span>${IC('plus')}</span>New project</button>` : ''}
     <div class="sep"></div><button class="sidelabel sl-btn" data-act="othertog">${IC('chev', oo ? 'open' : '')} Other lists · ${other.length}</button>${oo ? kg(other, true) : ''}`;
 }
 
@@ -2022,11 +2023,16 @@ document.addEventListener('click', e => {
   const star = t.closest('[data-star]'); if (star) { e.stopPropagation(); const x = byId(star.dataset.star); x.star = !x.star; touch(x); commit(); return; }
   const stepdel = t.closest('[data-stepdel]'); if (stepdel) { const x = byId(openId); if (x.ce) return; x.steps.splice(+stepdel.dataset.stepdel, 1); touch(x); commit(); return; }
   if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
+  const ctl = t.closest('[data-act=ptog],[data-act=pjdtog],[data-act=projsec]');
+  if (ctl) { e.preventDefault(); e.stopPropagation(); const ca = ctl.dataset.act, k = ctl.dataset.id;
+    if (ca === 'ptog') { evShow.has(k) ? evShow.delete(k) : evShow.add(k); renderNav(); renderView(); }
+    else if (ca === 'pjdtog') { dashPj.has(k) ? dashPj.delete(k) : dashPj.add(k); renderView(); }
+    else { projSec = !projSecOpen(); renderNav(); }
+    return; }
   const go = t.closest('[data-go]'); if (go) { e.preventDefault(); $('#qa').value = ''; if (go.dataset.go === 'search') return goSearch(); closeDrawer(); if (go.dataset.go === 'settings') { if (t.closest('.sync')) setSection('sync', true); else setOpen = false; } navTo(go.dataset.go); return; }
   if (t.closest('a.lk')) { e.stopPropagation(); return; } // links to Keep / email open in a new tab without opening the task
   if (syncOpen && !t.closest('.schipw')) { syncOpen = false; if (route()[0] === 'dash') renderView(); }
   const stg = t.closest('[data-act=synctog]'); if (stg) { e.preventDefault(); e.stopPropagation(); syncOpen = !syncOpen; renderView(); return; }
-  const pt = t.closest('[data-act=ptog]'); if (pt) { e.preventDefault(); e.stopPropagation(); const k = pt.dataset.id; evShow.has(k) ? evShow.delete(k) : evShow.add(k); renderNav(); renderView(); return; }
   const op = t.closest('[data-open]'); if (op) { e.preventDefault(); openTask(op.dataset.open); return; }
   const rl = t.closest('[data-rmlink]'); if (rl) { e.preventDefault(); e.stopPropagation(); const tk = byId(openId); if (tk) rmStoredLink(tk, rl.dataset.rmlink); return; }
   const ar = t.closest('[data-act=archiveDone],[data-act=arcsync],[data-act=arcmore],[data-act=arctab],[data-act=arccopy],[data-act=mtgtog],[data-act=evtog],[data-act=tkprev],[data-act=tknext]');
