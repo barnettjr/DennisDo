@@ -188,3 +188,6 @@ A project is a layer over your lists and tasks (nothing is moved or copied).
 
 ### 2026.12.19-d
 The dashboard Lists card no longer shows lists that belong to a project (they live under their project). Settings still lists everything.
+
+### 2026.12.19-e
+Sidebar: "Other lists" is now just **Lists**, and its **New list** button only shows while the group is open (like Projects).

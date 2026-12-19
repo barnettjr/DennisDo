@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.19-d'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.19-e'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -268,7 +268,7 @@ function renderNav() {
     VIEWS.map(([k, n, i]) => `<button class="nav ${r === k ? 'on' : ''}" data-go="${k}"><span>${IC(i)}</span>${n}${c[k] ? `<span class="n">${c[k]}</span>` : ''}</button>`).join('') +
     `<a class="nav" href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer" title="Open Google Calendar in a new tab"><span>${IC('cal')}</span>Google Calendar<span class="n">${IC('ext')}</span></a>` +
     (projNav(r) || (`<div class="sep"></div><div class="sidelabel">Lists</div>` + ['w', 'p'].map(k => { const a = lists().filter(l => listKind(l) === k); return a.length ? `<div class="sgrp k${k}"><div class="sgl">${kindName(k)}</div>${a.map(l => `<button class="nav ${r === 'list/' + l.id ? 'on' : ''}" data-go="list/${l.id}"><span class="dot" style="background:${lcol(l)}"></span>${esc(l.name)}<span class="n">${live().filter(t => t.list === l.id && !t.done).length || ''}</span></button>`).join('')}</div>` : ''; }).join(''))) +
-    `<button class="nav" data-act="newlist"><span>${IC('plus')}</span>New list</button>${projects().filter(p => !p.done).length ? '' : `<button class="nav" data-act="newproj"><span>${IC('proj')}</span>New project</button>`}<div class="sep"></div>` +
+    `${projects().filter(p => !p.done).length && !listsOpen(r) ? '' : `<button class="nav" data-act="newlist"><span>${IC('plus')}</span>New list</button>`}${projects().filter(p => !p.done).length ? '' : `<button class="nav" data-act="newproj"><span>${IC('proj')}</span>New project</button>`}<div class="sep"></div>` +
     `<button class="nav ${r === 'settings' ? 'on' : ''}" data-go="settings"><span>${IC('cog')}</span>Settings &amp; sync</button>`;
   const tabs = [['dash', 'Home', 'dash'], ['today', 'Today', 'sun'], ['planned', 'Planned', 'calev'], ['lists', 'Lists', 'list'], ['settings', 'More', 'cog']];
   $('#tabs').innerHTML = tabs.map(([k, n, i]) => `<button class="${r === k || (k === 'lists' && (r.startsWith('list/') || r === 'all' || r === 'important' || r === 'done' || r === 'archive' || r === 'report' || r === 'avail' || r === 'projects' || r.startsWith('project/'))) ? 'on' : ''}" data-go="${k}"><b>${IC(i)}</b>${n}</button>`).join('');
@@ -930,6 +930,7 @@ function projDialog(p) {
 }
 let navLast = '', projOpen = new Set(), otherOpen = false, projSec = null, dashPj = new Set(); // projSec: null = automatic (collapsed unless you're inside a project)
 const projSecOpen = () => projSec != null ? projSec : /^(project\/|list\/)/.test(route()[0] + '/' + (route()[1] || '')) && (route()[0] === 'project' || !!projOfList(db.lists.find(l => l.id === route()[1])));
+const listsOpen = r => { const cl = r.startsWith('list/') ? r.slice(5) : ''; return otherOpen || !!(cl && !projOfList(db.lists.find(l => l.id === cl))); };
 function projNav(r) {
   const ps = projects().filter(p => !p.done); if (!ps.length) return null;
   const cur = r.startsWith('project/') ? r.slice(8) : '', curList = r.startsWith('list/') ? r.slice(5) : '';
@@ -941,9 +942,9 @@ function projNav(r) {
     const nm = p.kind === 'p' && hideEv() && !evShow.has('j' + p.id) ? '<span class="ptm">Personal project</span>' : esc(p.name);
     return `<div class="pnav"><div class="pnr"><button class="chv ${open ? 'open' : ''}" data-act="projtog" data-id="${p.id}" aria-label="Show lists">${IC('chev')}</button><button class="nav ${cur === p.id ? 'on' : ''}" data-go="project/${p.id}"><span class="sq" style="background:${c}"></span><span class="pn">${nm}</span><span class="hd h-${s.health}" title="${HEALTH[s.health]}"></span></button></div>${open ? kg(projLists(p.id), false) || '<div class="hint pnone">No lists yet</div>' : ''}</div>`;
   }).join('');
-  const other = lists().filter(l => !projOfList(l)), oo = otherOpen || (curList && !curListProj);
+  const other = lists().filter(l => !projOfList(l)), oo = listsOpen(r);
   return `<div class="sep"></div><div class="slrow"><button class="sidelabel sl-btn" data-act="projsec" aria-expanded="${projSecOpen()}">${IC('chev', projSecOpen() ? 'open' : '')} Projects · ${ps.length}</button><button class="sl-all ${r === 'projects' ? 'on' : ''}" data-go="projects">All</button></div>${projSecOpen() ? tree + `<button class="nav" data-act="newproj"><span>${IC('plus')}</span>New project</button>` : ''}
-    <div class="sep"></div><button class="sidelabel sl-btn" data-act="othertog">${IC('chev', oo ? 'open' : '')} Other lists · ${other.length}</button>${oo ? kg(other, true) : ''}`;
+    <div class="sep"></div><button class="sidelabel sl-btn" data-act="othertog">${IC('chev', oo ? 'open' : '')} Lists · ${other.length}</button>${oo ? kg(other, true) : ''}`;
 }
 
 function viewLists() {
