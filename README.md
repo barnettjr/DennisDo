@@ -203,3 +203,6 @@ Projects: New-project dialog cleaned up (segmented Type and Schedule controls, t
 
 ### 2026.12.20-c
 Projects: calendar meetings and events can be assigned to a project (from the item panel, or **Add a meeting** on the project page). It is a local label only: the calendar item, its list and its details are untouched, nothing is written back to Google Calendar, and the label is backed up to Drive with the rest of your data. Project pages show a Meetings section (upcoming, past), meetings can be included when you Copy status, and project-assigned meetings are not auto-archived at 30 days. Archived projects keep their meeting list.
+
+### 2026.12.20-d
+Dashboard: the Projects card now lists every active project (no longer capped at 5) and sits below the Important card.

@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.20-c'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.20-d'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -908,7 +908,7 @@ async function archiveProject(p) {
 }
 function projectsCard() {
   const act = projects().filter(p => !p.done); if (!act.length) return '';
-  const rows = act.map(p => [p, projStats(p)]).sort((a, b) => SEV[a[1].health] - SEV[b[1].health] || (a[0].due || '9').localeCompare(b[0].due || '9')).slice(0, 5);
+  const rows = act.map(p => [p, projStats(p)]).sort((a, b) => SEV[a[1].health] - SEV[b[1].health] || (a[0].due || '9').localeCompare(b[0].due || '9'));
   return `<div class="card"><h3><span>${IC('proj')} Projects</span> <button class="btn sm" data-go="projects">See all</button></h3>${rows.map(([p, s]) => {
     const m = pMask(p), c = pcol(p), eye = p.kind === 'p' && hideEv() ? `<button class="evb ptb" data-act="ptog" data-id="j${p.id}" aria-label="${m ? 'Show' : 'Hide'}">${IC(m ? 'eye' : 'eyeoff')}</button>` : '';
     const nx = m || !dashPj.has(p.id) ? [] : s.open.slice().sort((a, b) => (a.status === 'blocked') - (b.status === 'blocked') || byDue(a, b)).slice(0, 2);
@@ -1098,8 +1098,8 @@ function viewDash() {
   <div class="grid cols"><div class="grid">
     ${nextCard}
     <div class="card"><h3>Focus <button class="btn sm" data-go="today">See all</button></h3>${focus.length ? `<div class="tg">${focus.map(t => taskRow(t, { noDay: true, dash: true })).join('')}</div>` : '<div class="empty">All clear — nothing due today.</div>'}</div>
-    ${projectsCard()}
     <div class="card"><h3><span>${IC('star')} Important</span> <button class="btn sm" data-go="important">See all</button></h3>${starred.length ? `<div class="tg">${starred.slice(0, 6).map(t => taskRow(t, { dash: true })).join('')}</div>${starred.length > 6 ? `<div class="hint" style="padding-top:8px">+${starred.length - 6} more</div>` : ''}` : '<div class="empty">Tap ☆ on any task to pin it here.</div>'}</div>
+    ${projectsCard()}
     ${unsched.length ? schedCard(unsched) : ''}
   </div><div class="grid">
     <div class="card"><h3>Coming up</h3>${upcoming || '<div class="empty">Nothing in the next 7 days.</div>'}</div>
