@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.20-d'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.21-a'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -47,6 +47,8 @@ const linksHTML = ls => ls.map(l => `<div class="lrow"><a href="${esc(l.url)}" t
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /* line icons (inline SVG, take the surrounding text colour) */
 const ICP = {
+  bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6M10 22h4"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   calev: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M12 16h.01" stroke-width="3"/>',
@@ -843,6 +845,7 @@ function viewProject(id) {
     <button class="btn sm" data-act="editproj" data-id="${p.id}">Edit</button> <button class="btn sm" data-act="doneproj" data-id="${p.id}">${p.cont ? 'Close project' : 'Mark complete'}</button> <button class="btn sm" data-act="copyproj" data-id="${p.id}">${IC('note')} Copy status</button></p>
   <div class="card pov"><div class="pbw big">${s.cont ? `${contChip}<span class="hint">Ongoing. No percentage or milestones. Close it when it’s finished.</span>` : `${pbar(s.pct, c)}<b>${s.pct}%</b><span class="hint">${s.msTotal ? s.msDone + ' of ' + s.msTotal + ' milestones done' : 'Add milestones to track progress'}</span>`}
     <select id="p-health" data-id="${p.id}" class="hsel" aria-label="Health">${[['', 'Health: auto (' + HEALTH[s.health] + ')'], ['ok', 'On track'], ['risk', 'At risk'], ['blocked', 'Blocked'], [s.cont ? 'dated' : 'cont', s.cont ? 'Switch to dated project' : 'Switch to Continuous']].map(([v, n]) => `<option value="${v}" ${(p.health || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    ${(() => { const r = riskInfo(p); return r && !sugOff('risk:' + p.id) ? `<div class="sgrow warn">${IC('bulb')}<span>Suggest At risk: ${esc(r)}</span><span class="row"><button class="btn sm" data-act="sugrisk" data-id="${p.id}">Set At risk</button><button class="btn sm" data-act="sugx" data-id="risk:${p.id}" data-ms="${7 * DAY}">Ignore for 7 days</button></span></div>` : ''; })()}
     ${s.cont ? '' : editing ? msEditHTML(p) : `${ms.length ? `<div class="pms">${ms.map(m => `<div class="${m.done ? 'd' : m.id === nextId ? 'n' : ''}"><b>${esc(m.name)}</b><span>${m.done ? '✓ done' : msPct(m) + '%'}${m.due ? ' · ' + shortDay(m.due) : ''}</span></div>`).join('')}</div>` : ''}
     <div class="row padd" style="margin-bottom:0"><button class="btn sm" data-act="msedit" data-id="${p.id}">${ms.length ? 'Edit milestones' : '＋ Add milestones'}</button></div>`}</div>
   <div class="card pnotes"><h3>Notes</h3><textarea id="p-note" rows="3" placeholder="Add an update. It’s saved as a dated comment.">${esc(noteDraft)}</textarea>
@@ -1096,6 +1099,7 @@ function viewDash() {
     <div class="card tile ok" data-act="repweek">${IC('cdone')}<b>${doneWeek}</b><span>Done this week</span></div>
   </div>
   <div class="grid cols"><div class="grid">
+    ${sugCard()}
     ${nextCard}
     <div class="card"><h3>Focus <button class="btn sm" data-go="today">See all</button></h3>${focus.length ? `<div class="tg">${focus.map(t => taskRow(t, { noDay: true, dash: true })).join('')}</div>` : '<div class="empty">All clear — nothing due today.</div>'}</div>
     <div class="card"><h3><span>${IC('star')} Important</span> <button class="btn sm" data-go="important">See all</button></h3>${starred.length ? `<div class="tg">${starred.slice(0, 6).map(t => taskRow(t, { dash: true })).join('')}</div>${starred.length > 6 ? `<div class="hint" style="padding-top:8px">+${starred.length - 6} more</div>` : ''}` : '<div class="empty">Tap ☆ on any task to pin it here.</div>'}</div>
@@ -1107,6 +1111,99 @@ function viewDash() {
     <div class="card"><h3>This week <button class="btn sm" data-go="report">Weekly report</button></h3>${(() => { const w = rw, dl = w.tasks.length - w.prevCount; return `<div class="row" style="align-items:baseline;gap:10px"><b style="font-size:30px;letter-spacing:-1px;color:var(--ok)">${w.tasks.length}</b><span class="hint">tasks completed${w.prevCount || w.tasks.length ? ` · ${dl >= 0 ? '▲' : '▼'} ${Math.abs(dl)} vs last week` : ''}${w.meetings.length ? ` · ${w.meetings.length} meeting${w.meetings.length > 1 ? 's' : ''}` : ''}</span></div>`; })()}</div>
     <div class="card"><h3>Completed · last 14 days</h3><div class="spark">${hist.map(([d, n]) => `<i class="${n ? '' : 'z'}" style="height:${n ? Math.max(8, n / mx * 100) : 3}%" title="${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: ${n}"></i>`).join('')}</div><div class="sparklbl"><span>${hist[0][0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span><span>today</span></div></div>
   </div></div>`;
+}
+
+
+/* ================= Suggestions (plain rules over your own data; nothing leaves this device) ================= */
+let actEl = null;
+const sugOff = k => { const u = (db.prefs.sugDis || {})[k]; return !!u && u > Date.now(); };
+function sugDismiss(k, ms) { const n = Date.now(), o = {}; Object.entries(db.prefs.sugDis || {}).forEach(([a, b]) => { if (b > n) o[a] = b; }); o[k] = n + ms; db.prefs.sugDis = o; db.prefs.updated = n; commit(); }
+const SUG_STOP = new Set('about after again also been before being both call check could does done each email from have into just like make more need other over please send should some than that their them then there these they this those update very want what when where which while will with without work would your tasks task meeting review follow schedule prepare finish test'.split(' '));
+const sWords = x => [...new Set((String(x || '').toLowerCase().match(/[a-z0-9]{4,}/g) || []).filter(w => !SUG_STOP.has(w)))];
+const mtgHours = t => { const m = t.meeting; if (!m || m.allDay || !m.start) return 0; return Math.max(0, Math.min(+new Date(m.end || m.start) - +new Date(m.start), 12 * 36e5)) / 36e5; };
+const hrTxt = h => (Math.round(h * 2) / 2).toString().replace(/\.0$/, '') + ' h';
+function heavyDays() {
+  const td = todayStr(), hrs = {}, due = {}, out = [];
+  live().forEach(t => { if (t.meeting && t.meeting.start && !isEv(t)) { const d = ymd(new Date(t.meeting.start)); hrs[d] = (hrs[d] || 0) + mtgHours(t); } else if (!t.done && !t.meeting && !t.ce && t.due && !isPT(t)) (due[t.due] = due[t.due] || []).push(t); });
+  for (let i = 0; i < 7; i++) {
+    const d = addDaysStr(td, i), h = hrs[d] || 0, ts = due[d] || []; if (h < 4 || ts.length < 3 || sugOff('heavy:' + d)) continue;
+    const to = [1, 2, 3, 4, 5, 6, 7].map(k => addDaysStr(d, k)).find(x => { const w = dateOf(x).getDay(); return w !== 0 && w !== 6 && (hrs[x] || 0) <= 3 && (due[x] || []).length < 3; });
+    const mv = ts.slice().sort((a, b) => ((a.star ? 4 : 0) + (a.priority || 0)) - ((b.star ? 4 : 0) + (b.priority || 0))).slice(0, Math.min(2, ts.length - 2));
+    out.push({ d, h, n: ts.length, mv, to: to || '' });
+  }
+  return out;
+}
+function riskInfo(p) {
+  if (!p || p.deleted || p.done || p.arch || p.cont || pMask(p)) return null;
+  const s = projStats(p); if (s.health === 'risk' || s.health === 'blocked') return null;
+  const nx = s.nextMs; if (!nx || !nx.due) return null;
+  const dd = Math.round((dateOf(nx.due) - dateOf(todayStr())) / DAY); if (dd < 0 || dd > 7 || msPct(nx) >= 75) return null;
+  const last = Math.max(p.updated || 0, ...(p.comments || []).map(c => c.at || 0), ...s.all.map(t => t.doneAt || 0)), idle = Math.floor((Date.now() - last) / DAY); if (idle < 14) return null;
+  return `Milestone “${nx.name}” is due ${dd === 0 ? 'today' : 'in ' + dd + ' day' + (dd === 1 ? '' : 's')} at ${msPct(nx)}%, and nothing has moved in ${idle} days.`;
+}
+function meetCtxData(t) {
+  const pid = projOf(t), p = pid && projById(pid); if (!p || !t.meeting || !t.meeting.start || (isEv(t) && hideEv()) || pMask(p)) return null;
+  const st = +new Date(t.meeting.start), open = projTasks(p.id).filter(x => !x.done), day = ymd(new Date(st));
+  const blocked = open.filter(x => x.status === 'blocked'), dueBefore = open.filter(x => x.status !== 'blocked' && x.due && x.due <= day);
+  const prev = projMeetings(p.id).filter(m => m.id !== t.id && +new Date(m.meeting.start) < st).sort((a, b) => new Date(b.meeting.start) - new Date(a.meeting.start))[0];
+  const note = (p.comments || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+  const ms = p.cont ? null : ((p.ms || []).find(m => m.id === t.ms) || projStats(p).nextMs);
+  if (!blocked.length && !dueBefore.length && !prev && !note && !ms) return null;
+  return { p, blocked, dueBefore, prev, note, ms };
+}
+const ctxShort = x => esc(x.length > 110 ? x.slice(0, 107) + '…' : x);
+function meetCtxHTML(t) {
+  const c = meetCtxData(t); if (!c) return '';
+  const row = (k, v) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`;
+  return `<div class="ctxb"><div class="ctxh">${IC('bulb')} Project context · ${esc(c.p.name)}</div>
+  ${c.prev ? row('Last meeting', `${shortDay(c.prev.due)}, ${esc(c.prev.title)}`) : ''}
+  ${c.note ? row('Last note', `${shortDay(ymd(new Date(c.note.at)))}: ${ctxShort(c.note.text)}`) : ''}
+  ${c.blocked.length ? row('Blocked', `<span class="bad">${c.blocked.length}: ${c.blocked.slice(0, 2).map(x => esc(x.title) + (x.wait ? ' (waiting on ' + esc(x.wait) + ')' : '')).join('; ')}</span>`) : ''}
+  ${c.dueBefore.length ? row('Due by then', `${c.dueBefore.length}: ${c.dueBefore.slice(0, 2).map(x => esc(x.title)).join('; ')}`) : ''}
+  ${c.ms ? row('Milestone', `${esc(c.ms.name)} · ${msPct(c.ms)}%`) : ''}
+  <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-act="ctxcopy" data-id="${t.id}">Copy as agenda</button>${t.ce ? '' : `<button type="button" class="btn sm" data-act="ctxsteps" data-id="${t.id}">Add to prep steps</button>`}</div></div>`;
+}
+function ctxLines(t) {
+  const c = meetCtxData(t); if (!c) return [];
+  return [...c.blocked.map(x => 'Blocked: ' + x.title + (x.wait ? ' (waiting on ' + x.wait + ')' : '')), ...c.dueBefore.map(x => 'Due by then: ' + x.title), ...(c.ms ? ['Milestone: ' + c.ms.name + ' (' + msPct(c.ms) + '%)'] : [])];
+}
+function projGuess(t) {
+  if (!t || t.done || projOf(t) || sugOff('proj:' + t.id) || (isEv(t) && hideEv())) return null;
+  const ws = sWords(t.title); if (!ws.length) return null;
+  const score = {}, hits = {}, cnt = {};
+  projects().filter(p => !p.done && !pMask(p)).forEach(p => {
+    const bag = new Map(), add = (txt, w) => sWords(txt).forEach(x => bag.set(x, (bag.get(x) || 0) + w));
+    add(p.name, 3); (p.ms || []).forEach(m => add(m.name, 2)); db.lists.filter(l => !l.deleted && l.project === p.id).forEach(l => add(l.name, 2));
+    const past = [...projTasks(p.id), ...projMeetings(p.id)]; past.forEach(x => add(x.title, 1));
+    ws.forEach(w => { if (bag.has(w)) { score[p.id] = (score[p.id] || 0) + bag.get(w); (hits[p.id] = hits[p.id] || []).push(w); } });
+    if (hits[p.id]) cnt[p.id] = past.filter(x => sWords(x.title).some(w => hits[p.id].includes(w))).length;
+  });
+  const r = Object.keys(score).sort((a, b) => score[b] - score[a]); if (!r.length || score[r[0]] < 2) return null;
+  if (r[1] && score[r[0]] < score[r[1]] * 1.5) return null;
+  return { p: projById(r[0]), hits: hits[r[0]], n: cnt[r[0]] || 0 };
+}
+function projGuessHTML(t) {
+  if (!projects().length) return ''; const g = projGuess(t); if (!g) return '';
+  return `<div class="sgrow">${IC('bulb')}<span>Looks like <b>${esc(g.p.name)}</b></span><span class="pill">matched “${esc(g.hits[0])}”${g.n ? ' · ' + g.n + ' past item' + (g.n === 1 ? '' : 's') : ''}</span><span class="row"><button type="button" class="btn sm" data-act="pgassign" data-id="${t.id}">Assign</button><button type="button" class="btn sm" data-act="pgno" data-id="${t.id}">Not this</button></span></div>`;
+}
+function sugList() {
+  const out = [], td = todayStr(), now = Date.now();
+  projects().forEach(p => { const r = riskInfo(p); if (r && !sugOff('risk:' + p.id)) out.push({ pri: 1, key: 'risk:' + p.id, ms: 7 * DAY, tone: 'red', icon: 'flag', title: `${esc(p.name)} may be at risk`, why: esc(r), btns: `<button class="btn sm" data-act="sugrisk" data-id="${p.id}">Mark at risk</button>` }); });
+  heavyDays().forEach(x => out.push({ pri: x.d <= addDaysStr(td, 1) ? 0 : 2, key: 'heavy:' + x.d, ms: 8 * DAY, tone: 'amb', icon: 'alert', title: `${esc(fmtDay(x.d))} looks heavy: ${hrTxt(x.h)} of meetings and ${x.n} tasks due`,
+    why: x.to && x.mv.length ? `Move ${x.mv.map(t => '“' + esc(t.title) + '”').join(' and ')} to ${esc(fmtDay(x.to))}?` : 'No lighter weekday in the next week. Consider rescheduling something.',
+    btns: x.to && x.mv.length ? `<button class="btn sm" data-act="sugmove" data-id="${x.mv.map(t => t.id).join(',')}" data-to="${x.to}">Move ${x.mv.length === 1 ? 'it' : 'both'}</button>` : '' }));
+  live().filter(t => t.meeting && t.meeting.start && !t.done && projOf(t)).forEach(t => {
+    const st = +new Date(t.meeting.start); if (st < now || st > now + 36 * 36e5 || sugOff('mctx:' + t.id)) return;
+    const c = meetCtxData(t); if (!c || !(c.blocked.length || c.dueBefore.length)) return;
+    const bits = []; if (c.blocked.length) bits.push(c.blocked.length + ' blocked'); if (c.dueBefore.length) bits.push(c.dueBefore.length + ' open due by then');
+    out.push({ pri: st < now + 24 * 36e5 ? 0 : 2, key: 'mctx:' + t.id, ms: 3 * DAY, tone: 'blu', icon: 'calev', title: `${esc(fmtDay(t.due))} ${esc(mtgTime(t))} “${esc(t.title)}” is tracked in ${esc(c.p.name)}`, why: bits.join(' · '), btns: `<a href="#" class="btn sm" data-open="${t.id}">View context</a>` });
+  });
+  live().filter(t => !t.done && !t.meeting && !t.ce && (t.pc || 0) >= 3 && !(isPT(t) && hideEv()) && !sugOff('push:' + t.id + ':' + t.pc)).forEach(t => out.push({ pri: 3, key: 'push:' + t.id + ':' + t.pc, ms: 30 * DAY, tone: 'gray', icon: 'rep', title: `You have moved “${esc(t.title)}” ${t.pc} times`, why: 'Set a firm date, break it up, or drop it?', btns: `<a href="#" class="btn sm" data-open="${t.id}">Open</a>` }));
+  return out.sort((a, b) => a.pri - b.pri).slice(0, 4);
+}
+function sugCard() {
+  const l = sugList(); if (!l.length) return '';
+  return `<div class="card sug"><h3><span>${IC('bulb')} Suggestions</span> <span class="pill">${l.length}</span></h3>${l.map(x => `<div class="sg"><span class="sgi ${x.tone}">${IC(x.icon)}</span><div class="sgb">${x.title}<div class="hint">${x.why}</div></div><div class="sga">${x.btns}<button class="btn sm" data-act="sugx" data-id="${esc(x.key)}" data-ms="${x.ms}" aria-label="Dismiss" title="Dismiss">${IC('x')}</button></div></div>`).join('')}</div>`;
 }
 
 /* ================= drawer (task detail + prep brief) ================= */
@@ -1177,7 +1274,9 @@ function renderDrawer() {
     <div class="fld"><label>Repeat</label><select id="f-repeat">${[['', 'Never'], ['daily', 'Daily'], ['weekdays', 'Weekdays'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']].map(([v, n]) => `<option value="${v}" ${t.repeat === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
   <div class="two"><div class="fld"><label>Priority</label><select id="f-pri">${['None', 'Low', 'Medium', 'High'].map((n, i) => `<option value="${i}" ${t.priority === i ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="fld"><label>List</label><select id="f-list">${listOpts(t.list)}</select><div class="hint dkind"><i></i>${kindName(kindOf(t))} · set by the list, change it in the list’s own settings</div></div></div>
+  ${projGuessHTML(t)}
   ${projects().length ? projFields(t, !!t.ce) : ''}
+  ${meetCtxHTML(t)}
   <div class="fld"><label>Tags (comma separated)</label><input id="f-tags" value="${esc(t.tags.join(', '))}"></div>
   <div class="fld"><label>Notes</label><div id="f-notesv" class="notesv" hidden></div><textarea id="f-notes">${esc(t.notes)}</textarea></div>
   ${(() => { const cu = t.ce ? calLink(t) : (t.meeting && t.meeting.cal) || '', chips = linkChips(t, true); return cu || chips ? `<div class="fld"><label>Linked from Google</label><div class="lkrow">${cu ? `<a class="lk big" href="${esc(cu)}" target="_blank" rel="noopener noreferrer" title="Open this event in Google Calendar">${IC('cal')} Open Google Calendar event</a>` : ''}${chips}</div></div>` : ''; })()}
@@ -1207,7 +1306,7 @@ function drawerChange(e) {
   const t = byId(openId); if (!t) return; const id = e.target.id;
   if (t.ce && !['f-tags', 'f-proj', 'f-ms'].includes(id)) return;
   if (id === 'f-title') t.title = e.target.value.trim() || t.title;
-  else if (id === 'f-due') { t.due = e.target.value; if (t.due && t.remind == null) t.remind = db.prefs.remind; if (!t.due) { t.time = ''; t.remind = null; } }
+  else if (id === 'f-due') { if (t.due && e.target.value > t.due && !t.done) t.pc = (t.pc || 0) + 1; t.due = e.target.value; if (t.due && t.remind == null) t.remind = db.prefs.remind; if (!t.due) { t.time = ''; t.remind = null; } }
   else if (id === 'f-doneat') { if (e.target.value) { const old = new Date(t.doneAt || Date.now()), n = dateOf(e.target.value); n.setHours(old.getHours(), old.getMinutes()); t.doneAt = n.getTime(); } }
   else if (id === 'f-time') t.time = e.target.value;
   else if (id === 'f-remind') t.remind = e.target.value === '' ? null : Number(e.target.value);
@@ -2118,7 +2217,7 @@ document.addEventListener('click', e => {
   const ss = t.closest('[data-act="setsec"]'); if (ss) { setSection(ss.dataset.id, ss.dataset.drill); renderView(); window.scrollTo(0, 0); return; }
   if (t.closest('[data-act="setback"]')) { setOpen = false; renderView(); return; }
   const ns = t.closest('[data-ns]'); if (ns) { e.stopPropagation(); setDue(ns.dataset.ns, addDaysStr(todayStr(), +ns.dataset.when)); return; }
-  const act = t.closest('[data-act]'); if (act) doAct(act.dataset.act, act.dataset.id);
+  const act = t.closest('[data-act]'); if (act) { actEl = act; doAct(act.dataset.act, act.dataset.id); }
 });
 function doAct(a, id) {
   if (a.startsWith('rep')) return reportAct(a, id);
@@ -2139,6 +2238,13 @@ function doAct(a, id) {
   else if (a === 'msup' || a === 'msdn') { const i = +id, j = a === 'msup' ? i - 1 : i + 1; if (msDraft[i] && msDraft[j]) { [msDraft[i], msDraft[j]] = [msDraft[j], msDraft[i]]; renderView(); } }
   else if (a === 'addnote') { const p = projById(id), v = ($('#p-note') || {}).value || ''; if (p && v.trim()) { (p.comments = p.comments || []).push({ id: uid(), at: Date.now(), text: v.trim() }); p.updated = Date.now(); noteDraft = ''; commit(); } }
   else if (a === 'delnote') { const [pid, nid] = id.split('|'), p = projById(pid); if (p && confirm('Delete this note?')) { p.comments = (p.comments || []).filter(n => n.id !== nid); p.updated = Date.now(); commit(); } }
+  else if (a === 'sugx') sugDismiss(id, +(actEl && actEl.dataset.ms) || 7 * DAY);
+  else if (a === 'sugrisk') { const p = projById(id); if (p) { p.health = 'risk'; p.updated = Date.now(); commit(); toast('Marked At risk'); } }
+  else if (a === 'sugmove') { const to = actEl.dataset.to; id.split(',').forEach(i => { const x = byId(i); if (x && !x.ce) { x.due = to; touch(x); } }); commit(); toast('Moved to ' + fmtDay(to)); }
+  else if (a === 'pgassign') { const x = byId(id), g = projGuess(x); if (x && g) { x.project = g.p.id; x.ms = ''; touch(x); commit(); toast('Added to ' + g.p.name); } }
+  else if (a === 'pgno') sugDismiss('proj:' + id, 3650 * DAY);
+  else if (a === 'ctxcopy') { const x = byId(id), c = meetCtxData(x); if (c) { const L = [x.title + ' — ' + c.p.name, ...ctxLines(x)]; if (c.prev) L.push('Last meeting: ' + shortDay(c.prev.due) + ', ' + c.prev.title); if (c.note) L.push('Last note: ' + c.note.text); try { navigator.clipboard.writeText(L.join('\n')).then(() => toast('Agenda copied')); } catch (e) { toast('Could not copy'); } } }
+  else if (a === 'ctxsteps') { const x = byId(id); if (x && !x.ce) { const have = new Set(x.steps.map(z => z.t)), add = ctxLines(x).filter(z => !have.has(z)); add.forEach(z => x.steps.push({ t: z, done: false })); if (add.length) { touch(x); commit(); toast('Added ' + add.length + ' prep step' + (add.length === 1 ? '' : 's')); } else toast('Already in the prep steps'); } }
   else if (a === 'mtgrm') { const x = byId(id); if (x) { x.project = ''; x.ms = ''; touch(x); commit(); } }
   else if (a === 'editproj') projDialog(projById(id));
   else if (a === 'pftab') { projFilter = id; renderView(); }

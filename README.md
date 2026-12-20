@@ -206,3 +206,6 @@ Projects: calendar meetings and events can be assigned to a project (from the it
 
 ### 2026.12.20-d
 Dashboard: the Projects card now lists every active project (no longer capped at 5) and sits below the Important card.
+
+### 2026.12.21-a
+Suggestions (plain rules over your own data, nothing leaves the device): a dashboard Suggestions card (heavy days with a one-tap move, projects that may be at risk, meetings tomorrow with blocked or due work, tasks you keep postponing), a Project context box on meetings assigned to a project (with Copy as agenda and Add to prep steps), a project suggestion on unassigned tasks, and an at-risk hint on the project page. Every suggestion can be dismissed and dismissals sync with your other data. Nothing changes until you tap a button.
