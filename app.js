@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.22-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.22-b'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -1099,13 +1099,17 @@ function projNav(r) {
     <div class="sep"></div><button class="sidelabel sl-btn" data-act="othertog">${IC('chev', oo ? 'open' : '')} Lists · ${other.length}</button>${oo ? kg(other, true) : ''}`;
 }
 
+function projRow(p) {
+  const st = projStats(p), nm = p.kind === 'p' && hideEv() && !evShow.has('j' + p.id) ? 'Personal project' : esc(p.name);
+  return `<button class="lcard" data-go="project/${p.id}"><div class="row" style="justify-content:space-between"><span><span style="color:${pcol(p)}">■</span> ${nm}</span><span class="hint">${st.cont ? 'Continuous' : st.pct + '%'} · ${HEALTH[st.health]}</span></div></button>`;
+}
 function viewLists() {
   const c = counts();
   const quick = [['all', 'All tasks', 'list', c.all], ['important', 'Important', 'star', c.important], ['done', 'Completed', 'cdone', ''], ['archive', 'Archive', 'arch', arcCache.length || ''], ['report', 'Weekly report', 'rep', ''], ['avail', 'Availability', 'clock', '']];
   const pj = projects().filter(p => !p.done);
   return `<h2 class="vt">Lists</h2><p class="sub"><button class="btn pri sm" data-act="newlist">＋ New list</button> <button class="btn sm" data-act="newproj">＋ New project</button></p>
-  ${pj.length ? `<div class="grp ksh">Projects · ${pj.length}</div><div class="grid">${pj.map(projCard).join('')}</div>` : ''}
   <div class="grid">${quick.map(([k, n, i, cnt]) => `<button class="lcard" data-go="${k}"><div class="row" style="justify-content:space-between"><span>${IC(i)} ${n}</span><span class="hint">${cnt}</span></div></button>`).join('')}<a class="lcard" href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer"><div class="row" style="justify-content:space-between"><span>${IC('cal')} Google Calendar</span><span class="hint">${IC('ext')}</span></div></a></div>
+  ${pj.length ? `<div class="grp ksh">Projects · ${pj.length}</div>${['w', 'p'].map(k => { const a = pj.filter(x => x.kind === (k === 'p' ? 'p' : 'w')).sort((x, y) => x.name.localeCompare(y.name)); return a.length ? `<div class="ksec k${k}"><div class="grp ksh">${kindName(k)} · ${a.length}</div><div class="grid">${a.map(projRow).join('')}</div></div>` : ''; }).join('')}` : ''}
   ${pj.length ? `<div class="grp ksh">Other lists</div>` : ''}${listSections(pj.length ? (l => !projOfList(l)) : null)}
   <p class="hint" style="margin-top:12px">Open a list to rename or delete it.</p>`;
 }
