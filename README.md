@@ -215,3 +215,4 @@ Suggestions (plain rules over your own data, nothing leaves the device): a dashb
 - Optional **auto-effort**: checked steps and added notes count as effort for the day (no time, tagged Auto). Off by default; toggle it in the Effort box or Settings.
 - The weekly report gains **Worked on (still open)**: grouped by day or list/project, with a Mon to Fri strip and effort per day. The copied text, Markdown and CSV include it; two checkboxes choose whether notes and times are copied. Weeks with only worked-on tasks are archived too.
 - Project pages show an Effort roll-up (last 5 weeks, where it went). Percent complete still comes only from milestones. Logged effort counts as activity for the At risk suggestion, and Copy status can add "Worked 1.5 h this week on: …".
+- Sidebar no longer scrolls sideways on desktop (horizontal overflow hidden, the list still scrolls vertically).

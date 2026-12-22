@@ -24,7 +24,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 input,select,textarea{font-size:16px}
 button{cursor:pointer}
 #app{display:grid;grid-template-columns:var(--side) minmax(0,1fr);height:100%;height:100dvh;overflow:hidden}
-#side{background:var(--sidebg,var(--card));color:var(--sideink,var(--ink));border-right:1px solid var(--sideline,var(--line));padding:16px 10px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
+#side{overflow-x:hidden;background:var(--sidebg,var(--card));color:var(--sideink,var(--ink));border-right:1px solid var(--sideline,var(--line));padding:16px 10px;overflow-y:auto;min-height:0;overscroll-behavior:contain}
 #side h1{font-size:18px;margin:4px 10px 14px;letter-spacing:-.2px}
 #side h1{color:var(--sidebrand,var(--ink))}
 #side h1 span{color:var(--sidebrand,var(--brand))}
