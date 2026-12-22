@@ -209,3 +209,9 @@ Dashboard: the Projects card now lists every active project (no longer capped at
 
 ### 2026.12.21-a
 Suggestions (plain rules over your own data, nothing leaves the device): a dashboard Suggestions card (heavy days with a one-tap move, projects that may be at risk, meetings tomorrow with blocked or due work, tasks you keep postponing), a Project context box on meetings assigned to a project (with Copy as agenda and Add to prep steps), a project suggestion on unassigned tasks, and an at-risk hint on the project page. Every suggestion can be dismissed and dismissals sync with your other data. Nothing changes until you tap a button.
+
+## 2026.12.22-a: Effort logging
+- Log effort on any open task without closing it or changing its due date. The task panel has an **Effort** section (day, time, note, history, total). Task rows have a small clock button: on a phone it logs 30 m for today in one tap (with Undo); on a computer it opens the Effort box.
+- Optional **auto-effort**: checked steps and added notes count as effort for the day (no time, tagged Auto). Off by default; toggle it in the Effort box or Settings.
+- The weekly report gains **Worked on (still open)**: grouped by day or list/project, with a Mon to Fri strip and effort per day. The copied text, Markdown and CSV include it; two checkboxes choose whether notes and times are copied. Weeks with only worked-on tasks are archived too.
+- Project pages show an Effort roll-up (last 5 weeks, where it went). Percent complete still comes only from milestones. Logged effort counts as activity for the At risk suggestion, and Copy status can add "Worked 1.5 h this week on: …".

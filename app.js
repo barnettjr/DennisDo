@@ -2,7 +2,7 @@
    a private Google Drive app-data file. Reminders can mirror to Google Calendar. */
 (() => {
 'use strict';
-const APP_VERSION = '2026.12.21-a'; // shown in Settings so you can confirm which version a device is running
+const APP_VERSION = '2026.12.22-a'; // shown in Settings so you can confirm which version a device is running
 const P = window.DD_Parse;
 const LSX = (() => { // localStorage with in-memory fallback (sandboxed frames can block storage)
   const mem = {}; let ok = true;
@@ -285,8 +285,8 @@ function taskRow(t, opts = {}) {
   return `<div class="t k${kindOf(t)} ${t.done ? 'done' : ''} p${t.priority}" data-open="${t.id}">
     <button class="ck" data-done="${t.id}" aria-label="Complete">✓</button>
     <div class="tb"><div class="ti">${mk ? '<span class="ptm">Personal task</span>' : opts.hl ? hl(t.title, opts.hl) : esc(t.title)}</div>${opts.snip ? `<div class="snip">${opts.snip}</div>` : ''}
-      <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${mk ? '' : (t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : '') + steps}${t.myDay && !opts.noDay ? '<span>' + IC('sun') + ' My Day</span>' : ''}${mk ? '' : projChip(t, opts) + statusChip(t) + waitChip(t) + (opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : '') + t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? `<span>${IC('bell')}</span>` : ''}${mk ? '' : linkChips(t)}</div></div>
-    ${opts.dash ? ptBtn(t) : ''}<button class="st ${t.star ? 'on' : ''}" data-star="${t.id}" aria-label="Important">${t.star ? '★' : '☆'}</button></div>`;
+      <div class="meta">${t.done && t.doneAt ? `<span style="color:var(--ok);font-weight:600">✓ Completed ${esc(fmtDoneAt(t))}</span>` : ''}${t.done ? '' : due}${mk ? '' : (t.repeat ? '<span>⟳ ' + t.repeat + '</span>' : '') + steps}${t.myDay && !opts.noDay ? '<span>' + IC('sun') + ' My Day</span>' : ''}${!mk && !t.done && wkList(t).length ? `<span class="wkmeta">${IC('clock')} ${wkMin(t) ? fmtMin(wkMin(t)) : 'worked on'}</span>` : ''}${mk ? '' : projChip(t, opts) + statusChip(t) + waitChip(t) + (opts.showList !== false && l ? `<span>● ${esc(l.name)}</span>` : '') + t.tags.map(x => `<span>@${esc(x)}</span>`).join('')}${t.remind != null && t.due && !t.done ? `<span>${IC('bell')}</span>` : ''}${mk ? '' : linkChips(t)}</div></div>
+    ${opts.dash ? ptBtn(t) : ''}${!t.done && !t.ce && !t.meeting && !mk ? `<button class="st wkb" data-wk="${t.id}" aria-label="Worked on this" title="Worked on this today">${IC('clock')}</button>` : ''}<button class="st ${t.star ? 'on' : ''}" data-star="${t.id}" aria-label="Important">${t.star ? '★' : '☆'}</button></div>`;
 }
 /* links Google attaches to a task (a Keep note, an email, a chat message…) — read-only, shown as chips */
 const lkInfo = l => { const ty = l.type || 'generic'; if (ty === 'keep_note') return [IC('note'), 'Keep note']; if (ty === 'email') return [IC('mail'), 'Email']; if (ty === 'chat_message') return [IC('chat'), 'Chat message']; let h = ''; try { h = new URL(l.u).hostname.replace(/^www\./, ''); } catch (e) {} return [IC('link'), l.d || h || 'Link']; };
@@ -359,6 +359,62 @@ function viewMeetings() {
 }
 
 /* ---------- weekly report ---------- */
+/* ================= effort log ================= */
+/* t.work = [{d:'YYYY-MM-DD', m:minutes|null, note, auto?}]: effort applied to a task without closing it or touching its due date. */
+const wkList = t => Array.isArray(t.work) ? t.work : [];
+const fmtMin = m => { m = Math.round(m || 0); if (m < 60) return m + ' m'; const h = Math.floor(m / 60), r = m % 60; return r ? `${h} h ${r} m` : `${h} h`; };
+const wkMin = (t, a, b) => wkList(t).reduce((n, w) => n + ((!a || w.d >= a) && (!b || w.d < b) ? (w.m || 0) : 0), 0);
+const wkAuto = () => !!db.prefs.autoEffort;
+function wkAdd(t, o) {
+  if (!Array.isArray(t.work)) t.work = [];
+  const w = { d: o.d || todayStr(), m: o.m || null, note: (o.note || '').trim() }; if (o.auto) w.auto = 1;
+  t.work.push(w); t.work.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0); return w;
+}
+function wkAutoMark(t, kind, txt) { // a checked step or added notes counts as effort for the day (no time), when the setting is on
+  if (!wkAuto() || t.done || t.ce || t.meeting) return;
+  const d = todayStr(); if (!Array.isArray(t.work)) t.work = [];
+  let w = t.work.find(x => x.auto && x.d === d); if (!w) { w = { d, m: null, note: '', auto: 1 }; t.work.push(w); t.work.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0); }
+  if (kind === 'step') { const tx = String(txt || 'a step').slice(0, 60); w.note = w.note.includes('Checked: ') ? w.note + ', ' + tx : (w.note ? w.note + '; ' : '') + 'Checked: ' + tx; }
+  else if (!w.note.includes('Added notes')) w.note += (w.note ? '; ' : '') + 'Added notes';
+}
+let wkDraft = null;
+const wkNew = id => ({ id, d: 'today', pick: '', m: 30, note: '' });
+const wkDayLabel = d => dlabel(dateOf(d), { weekday: 'short', month: 'short', day: 'numeric' });
+function effortHTML(t) {
+  if (t.ce || t.meeting) return '';
+  if (!wkDraft || wkDraft.id !== t.id) wkDraft = wkNew(t.id);
+  const dr = wkDraft, w = wkList(t), tot = wkMin(t), days = new Set(w.map(x => x.d)).size;
+  const ch = (act, v, on, l) => `<button type="button" class="wkchip ${on ? 'on' : ''}" data-act="${act}" data-v="${v}">${l}</button>`;
+  const hist = w.map((x, i) => [x, i]).reverse().map(([x, i]) => `<div class="wkh"><span class="wkd">${esc(wkDayLabel(x.d))}</span><span class="wkm">${x.m ? esc(fmtMin(x.m)) : '–'}</span><span class="wkn">${x.auto ? '<i class="wkauto">Auto</i>' : ''}${esc(x.note || '')}</span><button class="st" data-act="wkdel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('');
+  return `<div class="fld wkfld"><label>${IC('clock')} Effort${tot ? ` <span class="wkpill">${esc(fmtMin(tot))} across ${days} day${days === 1 ? '' : 's'}</span>` : w.length ? ` <span class="wkpill">worked on ${days} day${days === 1 ? '' : 's'}</span>` : ''}</label>
+    <div class="wkrow">${ch('wkday', 'today', dr.d === 'today', 'Today')}${ch('wkday', 'yest', dr.d === 'yest', 'Yesterday')}${ch('wkday', 'pick', dr.d === 'pick', 'Pick day')}${dr.d === 'pick' ? `<input type="date" id="wk-pick" value="${esc(dr.pick)}" max="${todayStr()}">` : ''}</div>
+    <div class="wkrow">${[15, 30, 60, 120].map(m => ch('wkmin', m, dr.m === m, fmtMin(m))).join('')}${ch('wkmin', 0, !dr.m, 'No time')}</div>
+    <div class="wkrow"><input id="wk-note" placeholder="What did you do? (optional)" value="${esc(dr.note)}"><button type="button" class="btn pri sm" data-act="wklog">Log</button></div>
+    ${hist ? `<div class="wkhist">${hist}</div>` : ''}
+    ${t.done ? '' : '<div class="hint">Task stays open. Due date unchanged.</div>'}
+    <label class="hint wkautol"><input type="checkbox" id="k-auto" ${wkAuto() ? 'checked' : ''}> Count checked steps and added notes as effort for the day</label></div>`;
+}
+function wkLog() {
+  const t = byId(openId); if (!t || t.ce || t.meeting) return;
+  const n = $('#wk-note'); if (n) wkDraft.note = n.value; const dr = wkDraft;
+  const day = dr.d === 'yest' ? ymd(P.addDays(P.sod(new Date()), -1)) : dr.d === 'pick' ? dr.pick : todayStr();
+  if (!day) { toast('Pick a day first'); return; }
+  if (day > todayStr()) { toast('Effort can’t be logged for a future day'); return; }
+  wkAdd(t, { d: day, m: dr.m, note: dr.note }); wkDraft = wkNew(t.id); touch(t); commit(); toast('Logged' + (dr.m ? ' ' + fmtMin(dr.m) : ''));
+}
+function wkAct(a, id) {
+  const t = byId(openId), v = actEl && actEl.dataset.v, n = $('#wk-note'); if (n && wkDraft) wkDraft.note = n.value;
+  if (a === 'wkquick') {
+    const x = byId(id); if (!x || x.ce || x.meeting || x.done) return;
+    if (!matchMedia('(max-width:820px)').matches) { openTask(id); setTimeout(() => { const f = $('#wk-note'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }, 60); return; }
+    const w = wkAdd(x, { m: 30 }); touch(x); commit(); toast('Logged 30 m on ' + x.title.slice(0, 36), { label: 'Undo', fn: () => { const i = (x.work || []).indexOf(w); if (i >= 0) { x.work.splice(i, 1); touch(x); commit(); } } }); return;
+  }
+  if (!t || t.ce || !wkDraft) return;
+  if (a === 'wkday') { wkDraft.d = v; renderDrawer(); }
+  else if (a === 'wkmin') { wkDraft.m = +v || null; renderDrawer(); }
+  else if (a === 'wklog') wkLog();
+  else if (a === 'wkdel') { t.work.splice(+actEl.dataset.i, 1); touch(t); commit(); }
+}
 const repMax = () => { const d = new Date().getDay(); return d === 6 || d === 0 ? 1 : 0; }; // on a weekend the running week is already the next one
 let repOff = 0; // 0 = this week, -1 = last week, ...
 const dlabel = (d, o) => d.toLocaleDateString(undefined, o || { weekday: 'short', month: 'short', day: 'numeric' });
@@ -376,7 +432,11 @@ function reportData(off) {
   const sy = ymd(w0), ey = ymd(w1), ty = todayStr();
   const slipped = inRep().filter(t => !t.done && !t.meeting && t.due && t.due >= sy && t.due < ey && t.due < ty).sort(byDue);
   const next = inRep().filter(t => !t.done && t.due && t.due >= ey && t.due < ymd(P.addDays(w1, 7))).sort(byDue);
-  return { s, e, w0, fri: P.addDays(s, 4), tasks, prevCount, withDue, onTime, meetings, slipped, next };
+  const inWin = w => w.d >= sy && w.d < ey;
+  const worked = inRep().filter(t => !t.meeting && !t.ce && !t.done && wkList(t).some(inWin)).map(t => { const es = wkList(t).filter(inWin); return { t, es, min: es.reduce((n, w) => n + (w.m || 0), 0) }; });
+  const workMin = worked.reduce((n, x) => n + x.min, 0);
+  const dayMin = []; for (let i = 0; i < 7; i++) { const dt = P.addDays(w0, i), k = ymd(dt); dayMin.push({ d: k, label: dlabel(dt, { weekday: 'short' }), min: worked.reduce((n, x) => n + x.es.filter(w => w.d === k).reduce((a, w) => a + (w.m || 0), 0), 0), has: worked.some(x => x.es.some(w => w.d === k)) }); }
+  return { s, e, w0, fri: P.addDays(s, 4), tasks, prevCount, withDue, onTime, meetings, slipped, next, worked, workMin, dayMin: dayMin.filter((x, i) => i >= 2 || x.has) };
 }
 const repRange = d => `${dlabel(d.s, { month: 'short', day: 'numeric' })} – ${dlabel(d.fri, { month: 'short', day: 'numeric', year: 'numeric' })}`;
 function repGroups(d, by) {
@@ -386,6 +446,36 @@ function repGroups(d, by) {
     if (!g.has(key)) g.set(key, []); g.get(key).push(t);
   });
   return [...g.entries()];
+}
+function workGroups(d, by) {
+  const g = new Map();
+  if (by === 'list') d.worked.forEach(x => {
+    const pr = projOf(x.t) && projById(projOf(x.t)), key = (pr ? pr.name : (listById(x.t.list) || {}).name) || 'Tasks';
+    if (!g.has(key)) g.set(key, { min: 0, items: [] }); const e = g.get(key); e.min += x.min;
+    e.items.push({ t: x.t, min: x.min, days: [...new Set(x.es.map(w => w.d))].map(k => dlabel(dateOf(k), { weekday: 'short' })), notes: x.es.map(w => w.note).filter(Boolean) });
+  });
+  else {
+    d.worked.forEach(x => [...new Set(x.es.map(w => w.d))].forEach(k => {
+      const es = x.es.filter(w => w.d === k); if (!g.has(k)) g.set(k, { min: 0, items: [] }); const e = g.get(k), m = es.reduce((n, w) => n + (w.m || 0), 0);
+      e.min += m; e.items.push({ t: x.t, min: m, notes: es.map(w => w.note).filter(Boolean) });
+    }));
+  }
+  const arr = [...g.entries()];
+  if (by !== 'list') arr.sort((a, b) => a[0] < b[0] ? -1 : 1).forEach(a => { a[0] = dlabel(dateOf(a[0]), { weekday: 'long', month: 'short', day: 'numeric' }); });
+  return arr;
+}
+function workLines(d, by, md, B) {
+  const nt = settings.repNotes !== false, tm = settings.repTimes !== false, out = [];
+  workGroups(d, by).forEach(([k, g]) => {
+    out.push((md ? '### ' : '') + k + (by === 'list' && tm && g.min ? ', ' + fmtMin(g.min) : ''));
+    g.items.forEach(it => {
+      if (by === 'list') { out.push(B + it.t.title + ' — ' + it.days.join(', ')); if (nt && it.notes.length) out.push('  ' + it.notes.join('; ')); }
+      else out.push(B + it.t.title + (tm && it.min ? ' — ' + fmtMin(it.min) : '') + (nt && it.notes.length ? ': ' + it.notes.join('; ') : ''));
+    });
+    out.push('');
+  });
+  if (by === 'list' && tm && d.workMin) out.push('Effort by day: ' + d.dayMin.map(x => x.label + ' ' + (x.min ? fmtMin(x.min) : '–')).join(' · '));
+  return out;
 }
 /* ================= archive ================= */
 /* Completed tasks move into one local database (IndexedDB, one record per task) and are backed up one way to a single file in Google Drive.
@@ -425,7 +515,7 @@ async function snapReports() {
   const have = new Set(repCache.filter(r => r.v === 2).map(r => r.id)), made = [], by = settings.reportGroup === 'list' ? 'list' : 'day', now = Date.now();
   for (let off = 0; off >= -3; off--) {
     const d = reportData(off), id = 'rep' + ymd(d.s);
-    if (now < +P.addDays(d.s, 5) || have.has(id) || !(d.tasks.length || d.meetings.length)) continue;
+    if (now < +P.addDays(d.s, 5) || have.has(id) || !(d.tasks.length || d.meetings.length || d.worked.length)) continue;
     made.push({ id, s: ymd(d.s), range: repRange(d), text: reportText(d, 'plain', by), n: d.tasks.length, m: d.meetings.length, open: d.slipped.length, made: now, v: 2 });
   }
   if (!made.length) return 0;
@@ -646,6 +736,17 @@ function viewReport() {
   const sec = (title, n, body, cls = '') => `<div class="card repsec" style="margin-bottom:12px"><h3 class="${cls}">${title}<span>${n}</span></h3>${body}</div>`;
   const line = (t, extra) => `<div class="rl">${t.lk ? `<span class="rlb" title="Archived">${esc(t.title)}</span>` : `<button class="rlb" data-open="${t.id}">${esc(t.title)}</button>`}<span class="hint">${extra}</span></div>`;
   const groups = repGroups(d, by);
+  const wg = workGroups(d, by), nt = settings.repNotes !== false, tm = settings.repTimes !== false;
+  const wkBody = () => {
+    const body = wg.map(([k, g]) => `<div class="rgh">${esc(k)}${g.min ? ' · ' + esc(fmtMin(g.min)) : ''}</div>${g.items.map(it => by === 'list'
+      ? `<div class="rl">${it.t.lk ? `<span class="rlb">${esc(it.t.title)}</span>` : `<button class="rlb" data-open="${it.t.id}">${esc(it.t.title)}</button>`}<span class="hint">${esc(it.days.join(', '))}${it.min ? ' · ' + esc(fmtMin(it.min)) : ''}</span></div>${it.notes.length ? `<div class="wknt">${esc(it.notes.join('; '))}</div>` : ''}`
+      : `<div class="rl">${it.t.lk ? `<span class="rlb">${esc(it.t.title)}</span>` : `<button class="rlb" data-open="${it.t.id}">${esc(it.t.title)}</button>`}<span class="hint">${it.min ? esc(fmtMin(it.min)) : 'worked on'}${it.notes.length ? ' · ' + esc(it.notes.join('; ')) : ''}</span></div>`).join('')}`).join('');
+    const cols = d.dayMin, grid = `grid-template-columns:minmax(0,1fr) repeat(${cols.length},minmax(30px,44px))`;
+    const cell = (x, k) => { const es = x.es.filter(w => w.d === k), m = es.reduce((n, w) => n + (w.m || 0), 0); return `<span class="wkc ${es.length ? 'on' : ''}">${es.length ? (m ? esc(m >= 60 ? (m / 60).toFixed(m % 60 ? 1 : 0) + 'h' : m + 'm') : 'mark') : ''}</span>`; };
+    const strip = `<div class="wkstrip"><div class="wkgr" style="${grid}"><span></span>${cols.map(c => `<b>${esc(c.label)}</b>`).join('')}</div>${d.worked.map(x => `<div class="wkgr" style="${grid}"><span class="wkt">${esc(x.t.title)}</span>${cols.map(c => cell(x, c.d)).join('')}</div>`).join('')}
+      <div class="wkgr wktot" style="${grid}"><span>Effort per day</span>${cols.map(c => `<b>${c.min ? esc(fmtMin(c.min)) : '–'}</b>`).join('')}</div></div>`;
+    return body + strip;
+  };
   return `<h2 class="vt">Weekly report</h2>
   <div class="repnav noprint"><button class="btn sm" data-act="repprev" aria-label="Previous week">‹ Prev</button><b>${esc(repRange(d))}</b><button class="btn sm" data-act="repnext" ${repOff >= repMax() ? 'disabled' : ''} aria-label="Next week">Next ›</button>${repOff ? '<button class="btn sm" data-act="repthis">This week</button>' : ''}</div>
   <p class="hint noprint" style="margin-top:8px">Includes the weekend before (${esc(dlabel(d.w0, { month: 'short', day: 'numeric' }))}–${esc(dlabel(P.addDays(d.w0, 1), { month: 'short', day: 'numeric' }))}); this week’s weekend counts toward next week.</p>
@@ -657,9 +758,12 @@ function viewReport() {
     <div class="card tile"><b>${d.meetings.length}</b><span>Meeting${d.meetings.length === 1 ? '' : 's'}</span></div>
     <div class="card tile ${d.slipped.length ? 'bad' : ''}"><b>${d.slipped.length}</b><span>Still open from this week</span></div>
   </div>
+  ${d.worked.length ? `<p class="hint wksum">${IC('clock')} ${d.worked.length} open task${d.worked.length === 1 ? '' : 's'} worked on${d.workMin ? ' (' + esc(fmtMin(d.workMin)) + ' logged)' : ''}</p>` : ''}
   <div class="card noprint" style="margin-bottom:12px"><div class="row" style="justify-content:space-between"><div class="row"><span class="hint">Group by</span><div class="seg"><button class="${by === 'day' ? 'on' : ''}" data-act="repgroup" data-id="day">Day</button><button class="${by === 'list' ? 'on' : ''}" data-act="repgroup" data-id="list">List</button></div></div>
-    <div class="row"><select id="repfmt" aria-label="Copy format"><option value="plain" ${fmt === 'plain' ? 'selected' : ''}>Plain text</option><option value="md" ${fmt === 'md' ? 'selected' : ''}>Markdown</option></select><button class="btn pri sm" data-act="repcopy">Copy report</button><button class="btn sm" data-act="repprint">Print / PDF</button><button class="btn sm" data-act="repcsv">CSV</button></div></div></div>
+    <div class="row"><select id="repfmt" aria-label="Copy format"><option value="plain" ${fmt === 'plain' ? 'selected' : ''}>Plain text</option><option value="md" ${fmt === 'md' ? 'selected' : ''}>Markdown</option></select><button class="btn pri sm" data-act="repcopy">Copy report</button><button class="btn sm" data-act="repprint">Print / PDF</button><button class="btn sm" data-act="repcsv">CSV</button></div></div>
+    <div class="row wkopt"><span class="hint">In the copied text:</span><label class="hint"><input type="checkbox" id="rp-notes" ${nt ? 'checked' : ''}> effort notes</label><label class="hint"><input type="checkbox" id="rp-times" ${tm ? 'checked' : ''}> times</label></div></div>
   ${sec('✓ Completed', d.tasks.length, groups.length ? groups.map(([k, arr]) => `<div class="rgh">${esc(k)} · ${arr.length}</div>${arr.map(t => line(t, esc(by === 'list' ? dlabel(new Date(t.doneAt)) : (listById(t.list) || {}).name || ''))).join('')}`).join('') : '<div class="empty">Nothing completed in this week.</div>', 'ok')}
+  ${d.worked.length ? sec(IC('clock') + ' Worked on (still open)', d.worked.length, wkBody(), 'wk') : ''}
   ${d.meetings.length ? sec(IC('users') + ' Meetings', d.meetings.length, d.meetings.map(t => line(t, esc(fmtDT(new Date(t.meeting.start))) + (t.meeting.attendees?.length ? ` · ${t.meeting.attendees.length} people` : ''))).join('')) : ''}
   ${d.slipped.length ? sec('Still open from this week', d.slipped.length, d.slipped.map(t => line(t, 'was due ' + esc(fmtDay(t.due)))).join(''), 'bad') : ''}
   ${d.next.length ? sec('Coming up next week', d.next.length, d.next.map(t => line(t, esc(fmtDay(t.due)) + (t.time ? ' · ' + esc(fmtTime(t.time)) : ''))).join('')) : ''}`;
@@ -668,10 +772,11 @@ function reportText(d, fmt, by) {
   const md = fmt === 'md', H = s => md ? `\n## ${s}\n` : `\n${s.toUpperCase()}\n`, B = md ? '- ' : '• ';
   const delta = d.tasks.length - d.prevCount, pct = d.withDue.length ? Math.round(d.onTime / d.withDue.length * 100) + '% on time, ' : '';
   const out = [(md ? '# ' : '') + `Weekly report — ${repRange(d)}`,
-    `${d.tasks.length} tasks completed (${delta >= 0 ? '+' : ''}${delta} vs last week), ${pct}${d.meetings.length} meeting${d.meetings.length === 1 ? '' : 's'}, ${d.slipped.length} still open.`];
+    `${d.tasks.length} tasks completed (${delta >= 0 ? '+' : ''}${delta} vs last week), ${pct}${d.meetings.length} meeting${d.meetings.length === 1 ? '' : 's'}, ${d.worked.length ? d.worked.length + ' open task' + (d.worked.length === 1 ? '' : 's') + ' worked on' + (settings.repTimes !== false && d.workMin ? ' (' + fmtMin(d.workMin) + ' logged)' : '') + ', ' : ''}${d.slipped.length} still open.`];
   out.push(H('Completed'));
   if (!d.tasks.length) out.push('(nothing completed this week)');
   repGroups(d, by).forEach(([k, arr]) => { out.push((md ? '### ' : '') + k); arr.forEach(t => out.push(B + t.title + (by === 'day' && (listById(t.list) || {}).name ? ` (${listById(t.list).name})` : ''))); out.push(''); });
+  if (d.worked.length) { out.push(H('Worked on (still open)')); workLines(d, by, md, B).forEach(l => out.push(l)); }
   if (d.meetings.length) { out.push(H('Meetings')); d.meetings.forEach(t => out.push(B + fmtDT(new Date(t.meeting.start)) + ' — ' + t.title)); }
   if (d.slipped.length) { out.push(H('Still open from this week')); d.slipped.forEach(t => out.push(B + t.title + ` (was due ${fmtDay(t.due)})`)); }
   if (d.next.length) { out.push(H('Coming up next week')); d.next.forEach(t => out.push(B + t.title + ` (${fmtDay(t.due)})`)); }
@@ -682,6 +787,7 @@ function reportCSV(d) {
   const rows = [['Type', 'Date', 'Time', 'Task', 'List', 'Due', 'Priority', 'Tags', 'Notes']];
   d.tasks.forEach(t => { const c = new Date(t.doneAt); rows.push(['Completed', ymd(c), c.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), t.title, (listById(t.list) || {}).name || '', t.due, ['', 'Low', 'Medium', 'High'][t.priority], t.tags.join(' '), t.notes]); });
   d.meetings.forEach(t => { const c = new Date(t.meeting.start); rows.push(['Meeting', ymd(c), c.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), t.title, (listById(t.list) || {}).name || '', t.due, '', t.tags.join(' '), '']); });
+  d.worked.forEach(x => x.es.forEach(w => rows.push(['Worked on', w.d, w.m ? fmtMin(w.m) : '', x.t.title, (listById(x.t.list) || {}).name || '', x.t.due, ['', 'Low', 'Medium', 'High'][x.t.priority], x.t.tags.join(' '), w.note || ''])));
   d.slipped.forEach(t => rows.push(['Still open', '', '', t.title, (listById(t.list) || {}).name || '', t.due, ['', 'Low', 'Medium', 'High'][t.priority], t.tags.join(' '), t.notes]));
   return rows.map(r => r.map(csvCell).join(',')).join('\r\n');
 }
@@ -851,6 +957,7 @@ function viewProject(id) {
   <div class="card pnotes"><h3>Notes</h3><textarea id="p-note" rows="3" placeholder="Add an update. It’s saved as a dated comment.">${esc(noteDraft)}</textarea>
     <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn pri sm" data-act="addnote" data-id="${p.id}">Add note</button></div>
     ${notes.map(n => `<div class="pnote"><div class="hint">${fmtStamp(n.at)}<button class="lkx" data-act="delnote" data-id="${p.id}|${n.id}" aria-label="Delete note">×</button></div><div class="pnt">${esc(n.text)}</div></div>`).join('')}</div>
+  ${projEffortHTML(p)}
   <div class="grp">Your tasks</div><p class="hint" style="margin:-2px 4px 8px">Tasks are for you. They don’t count toward progress, but you can add them when you copy the status.</p>
   <div class="row padd"><input id="p-add" data-id="${p.id}" class="fld addin" placeholder="Add a task to this project and press Enter"></div>
   ${grp('Blocked', blocked, 'bad')}${grp('Open', rest)}${s.all.length ? '' : '<div class="empty">No tasks yet.</div>'}
@@ -870,6 +977,20 @@ function projMeetHTML(p) {
   ${past.length ? `<details class="pdone"><summary>Past meetings · ${past.length}</summary><div class="card tg pmw">${past.slice(0, 20).map(row).join('')}</div></details>` : ''}
   ${cand.length ? `<div class="row padd"><select id="p-addmtg" data-id="${p.id}" class="hsel"><option value="">Add a meeting…</option>${cand.map(t => `<option value="${t.id}">${esc(fmtDay(t.due) + ' ' + mtgTime(t) + ' — ' + t.title)}</option>`).join('')}</select></div>` : ''}`;
 }
+const projEffTasks = p => live().concat(arcCache).filter(t => !t.meeting && !t.ce && projOf(t) === p.id && wkList(t).length);
+function projEffortWeek(p) { const td = P.sod(new Date()), a = ymd(P.addDays(td, -((td.getDay() + 6) % 7))), b = ymd(P.addDays(td, 1)); return projEffTasks(p).map(t => ({ t, min: wkMin(t, a, b), has: wkList(t).some(w => w.d >= a && w.d < b) })).filter(x => x.has); }
+function projEffortHTML(p) {
+  const ts = projEffTasks(p); if (!ts.length) return '';
+  const td = P.sod(new Date()), mon = P.addDays(td, -((td.getDay() + 6) % 7)), wk = [];
+  for (let i = 4; i >= 0; i--) { const a = P.addDays(mon, -7 * i), b = P.addDays(a, 7); wk.push({ label: i ? dlabel(a, { month: 'short', day: 'numeric' }) : 'This week', min: ts.reduce((n, t) => n + wkMin(t, ymd(a), ymd(b)), 0) }); }
+  const mx = Math.max(1, ...wk.map(x => x.min)), tot = ts.reduce((n, t) => n + wkMin(t), 0);
+  const per = ts.map(t => ({ t, min: wkMin(t), n: new Set(wkList(t).map(w => w.d)).size })).sort((a, b) => b.min - a.min || b.n - a.n).slice(0, 6), pm = Math.max(1, ...per.map(x => x.min));
+  return `<div class="card peff"><h3>${IC('clock')} Effort <span class="hint">${tot ? esc(fmtMin(tot)) + ' logged' : 'time not logged'}</span></h3>
+    <div class="wkbars">${wk.map(x => `<div class="wkbr"><span>${esc(x.label)}</span><i><u style="width:${Math.round(x.min / mx * 100)}%"></u></i><b>${x.min ? esc(fmtMin(x.min)) : '–'}</b></div>`).join('')}</div>
+    <div class="hint" style="margin:10px 0 4px">Where it went</div>
+    ${per.map(x => `<div class="wkbr"><span class="wkt">${x.t.lk ? esc(x.t.title) : `<button class="rlb" data-open="${x.t.id}">${esc(x.t.title)}</button>`}</span><i><u style="width:${Math.round(x.min / pm * 100)}%"></u></i><b>${x.min ? esc(fmtMin(x.min)) : x.n + ' d'}</b></div>`).join('')}
+    <p class="hint" style="margin:8px 0 0">Logged effort doesn’t change percent complete. That still comes only from milestones.</p></div>`;
+}
 function statusText(p, o) {
   const s = projStats(p), ms = p.cont ? [] : (p.ms || []);
   let t = `${p.name} — ${s.cont ? 'continuous' : s.pct + '% complete'}, ${HEALTH[s.health].toLowerCase()}${p.due ? ', due ' + shortDay(p.due) : ''}`;
@@ -878,6 +999,7 @@ function statusText(p, o) {
   if (o.note && n) t += `\nLatest update (${new Date(n.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}): ${n.text}`;
   if (o.mtg) { const nowT = Date.now(), mm = projMeetings(p.id).sort((a, b) => new Date(a.meeting.start) - new Date(b.meeting.start)), f = x => `  - ${shortDay(x.due)}: ${x.title}`; const held = mm.filter(x => +new Date(x.meeting.end || x.meeting.start) < nowT), nxt = mm.filter(x => !held.includes(x));
     if (held.length) t += '\nMeetings held:\n' + held.map(f).join('\n'); if (nxt.length) t += '\nUpcoming meetings:\n' + nxt.map(f).join('\n'); }
+  if (o.eff) { const ef = projEffortWeek(p); if (ef.length) { const m = ef.reduce((n, x) => n + x.min, 0); t += `\nWorked ${m ? +(m / 60).toFixed(1) + ' h ' : 'on it '}this week on: ${ef.map(x => x.t.title).join(', ')}`; } }
   const ts = (o.tasks || []).map(id => byId(id)).filter(Boolean);
   if (ts.length) t += '\nTasks:\n' + ts.map(x => `  - ${x.title}${x.due ? ' (due ' + shortDay(x.due) + ')' : ''}${x.status === 'blocked' ? ' — blocked' : x.status === 'doing' ? ' — in progress' : ''}${x.wait ? ', waiting on ' + x.wait : ''}`).join('\n');
   return t;
@@ -887,11 +1009,12 @@ function copyDialog(p) {
   const d = modal(`<h2>Copy status</h2>
     <label class="hint pjchk"><input type="checkbox" id="cs-ms" ${p.cont ? 'disabled' : 'checked'}> Milestones</label>
     <label class="hint pjchk"><input type="checkbox" id="cs-mtg" ${projMeetings(p.id).length ? 'checked' : 'disabled'}> Meetings</label>
+    <label class="hint pjchk"><input type="checkbox" id="cs-eff" ${projEffortWeek(p).length ? 'checked' : 'disabled'}> Effort this week</label>
     <label class="hint pjchk"><input type="checkbox" id="cs-note" ${hasNote ? 'checked' : 'disabled'}> Latest note</label>
     ${open.length ? `<div class="hint" style="margin:8px 0 2px">Add tasks to the report</div><div class="cstasks">${open.map(t => `<label class="hint pjchk"><input type="checkbox" class="cs-t" value="${t.id}"> ${esc(t.title)}${t.due ? ' · ' + shortDay(t.due) : ''}</label>`).join('')}</div>` : ''}
     <textarea id="cs-prev" rows="9" readonly style="width:100%;margin-top:10px"></textarea>
     <div class="row" style="justify-content:flex-end"><button class="btn" id="cs-c">Close</button><button class="btn pri" id="cs-ok">Copy</button></div>`);
-  const upd = () => { $('#cs-prev', d).value = statusText(p, { ms: $('#cs-ms', d).checked && !p.cont, note: $('#cs-note', d).checked, mtg: $('#cs-mtg', d).checked, tasks: [...d.querySelectorAll('.cs-t:checked')].map(x => x.value) }); };
+  const upd = () => { $('#cs-prev', d).value = statusText(p, { ms: $('#cs-ms', d).checked && !p.cont, note: $('#cs-note', d).checked, eff: $('#cs-eff', d).checked, mtg: $('#cs-mtg', d).checked, tasks: [...d.querySelectorAll('.cs-t:checked')].map(x => x.value) }); };
   d.addEventListener('change', upd); upd();
   $('#cs-c', d).onclick = () => d.close();
   $('#cs-ok', d).onclick = () => { const txt = $('#cs-prev', d).value; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => { toast('Status copied'); d.close(); }, () => { $('#cs-prev', d).select(); toast('Press Ctrl/Cmd+C to copy'); }); };
@@ -1138,7 +1261,7 @@ function riskInfo(p) {
   const s = projStats(p); if (s.health === 'risk' || s.health === 'blocked') return null;
   const nx = s.nextMs; if (!nx || !nx.due) return null;
   const dd = Math.round((dateOf(nx.due) - dateOf(todayStr())) / DAY); if (dd < 0 || dd > 7 || msPct(nx) >= 75) return null;
-  const last = Math.max(p.updated || 0, ...(p.comments || []).map(c => c.at || 0), ...s.all.map(t => t.doneAt || 0)), idle = Math.floor((Date.now() - last) / DAY); if (idle < 14) return null;
+  const last = Math.max(p.updated || 0, ...(p.comments || []).map(c => c.at || 0), ...s.all.map(t => t.doneAt || 0), ...s.all.map(t => Math.max(0, ...wkList(t).map(w => +dateOf(w.d))))), idle = Math.floor((Date.now() - last) / DAY); if (idle < 14) return null;
   return `Milestone “${nx.name}” is due ${dd === 0 ? 'today' : 'in ' + dd + ' day' + (dd === 1 ? '' : 's')} at ${msPct(nx)}%, and nothing has moved in ${idle} days.`;
 }
 function meetCtxData(t) {
@@ -1198,7 +1321,7 @@ function sugList() {
     const bits = []; if (c.blocked.length) bits.push(c.blocked.length + ' blocked'); if (c.dueBefore.length) bits.push(c.dueBefore.length + ' open due by then');
     out.push({ pri: st < now + 24 * 36e5 ? 0 : 2, key: 'mctx:' + t.id, ms: 3 * DAY, tone: 'blu', icon: 'calev', title: `${esc(fmtDay(t.due))} ${esc(mtgTime(t))} “${esc(t.title)}” is tracked in ${esc(c.p.name)}`, why: bits.join(' · '), btns: `<a href="#" class="btn sm" data-open="${t.id}">View context</a>` });
   });
-  live().filter(t => !t.done && !t.meeting && !t.ce && (t.pc || 0) >= 3 && !(isPT(t) && hideEv()) && !sugOff('push:' + t.id + ':' + t.pc)).forEach(t => out.push({ pri: 3, key: 'push:' + t.id + ':' + t.pc, ms: 30 * DAY, tone: 'gray', icon: 'rep', title: `You have moved “${esc(t.title)}” ${t.pc} times`, why: 'Set a firm date, break it up, or drop it?', btns: `<a href="#" class="btn sm" data-open="${t.id}">Open</a>` }));
+  live().filter(t => !t.done && !t.meeting && !t.ce && (t.pc || 0) >= 3 && !(isPT(t) && hideEv()) && !sugOff('push:' + t.id + ':' + t.pc)).forEach(t => out.push({ pri: 3, key: 'push:' + t.id + ':' + t.pc, ms: 30 * DAY, tone: 'gray', icon: 'rep', title: `You have moved “${esc(t.title)}” ${t.pc} times`, why: wkList(t).length ? `You have logged ${wkMin(t) ? fmtMin(wkMin(t)) + ' of' : ''} effort on it, so it is moving, just not by date. Set a firm date or break it up?` : 'Set a firm date, break it up, or drop it?', btns: `<a href="#" class="btn sm" data-open="${t.id}">Open</a>` }));
   return out.sort((a, b) => a.pri - b.pri).slice(0, 4);
 }
 function sugCard() {
@@ -1283,6 +1406,7 @@ function renderDrawer() {
   <details class="linkbox" id="f-links" hidden><summary></summary><div class="linklist"></div></details>
   <div class="fld"><label>Steps</label><div id="steps">${t.steps.map((s, i) => `<div class="step ${s.done ? 'done' : ''}"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''}><input type="text" data-steptext="${i}" value="${esc(s.t)}"><button class="st" data-stepdel="${i}">✕</button></div>`).join('')}
     <div class="step"><span>＋</span><input type="text" id="f-newstep" placeholder="Add a step and press Enter"></div></div></div>
+  ${effortHTML(t)}
   <details class="prep" ${t.meeting ? 'open' : ''}><summary>${t.meeting ? 'Meeting prep brief' : 'Prep brief'}</summary>${prepHTML(t)}</details>`;
   if (t.ce) { // calendar items are read-only here, except tags (which stay in your own data and are never sent to Google Calendar)
     $$('input,select,textarea', el).forEach(n => { if (!['f-tags', 'f-proj', 'f-ms'].includes(n.id)) n.disabled = true; });
@@ -1304,6 +1428,7 @@ function renderDrawer() {
 }
 function drawerChange(e) {
   const t = byId(openId); if (!t) return; const id = e.target.id;
+  if (id === 'wk-pick') { if (wkDraft) wkDraft.pick = e.target.value; return; }
   if (t.ce && !['f-tags', 'f-proj', 'f-ms'].includes(id)) return;
   if (id === 'f-title') t.title = e.target.value.trim() || t.title;
   else if (id === 'f-due') { if (t.due && e.target.value > t.due && !t.done) t.pc = (t.pc || 0) + 1; t.due = e.target.value; if (t.due && t.remind == null) t.remind = db.prefs.remind; if (!t.due) { t.time = ''; t.remind = null; } }
@@ -1318,8 +1443,8 @@ function drawerChange(e) {
   else if (id === 'f-status') t.status = e.target.value;
   else if (id === 'f-wait') t.wait = e.target.value.trim();
   else if (id === 'f-tags') t.tags = e.target.value.split(',').map(x => x.trim().replace(/^@/, '').toLowerCase()).filter(Boolean);
-  else if (id === 'f-notes') { const old = t.notes, nv = e.target.value; captureLinks(t, old); const oldU = new Set(taskLinks({ notes: old }, true).map(l => l.url)); if (t.nolinks) { const fresh = taskLinks({ notes: nv }, true).map(l => l.url).filter(u => !oldU.has(u)); t.nolinks = t.nolinks.filter(u => !fresh.includes(u)); if (!t.nolinks.length) delete t.nolinks; } t.notes = nv; captureLinks(t, nv); }
-  else if (e.target.dataset.step != null) t.steps[+e.target.dataset.step].done = e.target.checked;
+  else if (id === 'f-notes') { const old = t.notes, nv = e.target.value; captureLinks(t, old); const oldU = new Set(taskLinks({ notes: old }, true).map(l => l.url)); if (t.nolinks) { const fresh = taskLinks({ notes: nv }, true).map(l => l.url).filter(u => !oldU.has(u)); t.nolinks = t.nolinks.filter(u => !fresh.includes(u)); if (!t.nolinks.length) delete t.nolinks; } if (nv.trim().length > old.trim().length) wkAutoMark(t, 'notes'); t.notes = nv; captureLinks(t, nv); }
+  else if (e.target.dataset.step != null) { const st = t.steps[+e.target.dataset.step]; st.done = e.target.checked; if (st.done) wkAutoMark(t, 'step', st.t); }
   else if (e.target.dataset.steptext != null) t.steps[+e.target.dataset.steptext].t = e.target.value;
   else return;
   touch(t); persist(); renderNav(); renderView(); scheduleSync();
@@ -1539,7 +1664,7 @@ function appearanceCard() {
     <div class="grp" style="margin-top:0">Style <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· syncs to all your devices</span></div>
     <div class="stylegrid">${Object.keys(STYLES).map(id => `<button class="stylebtn ${id === cur ? 'on' : ''}" data-act="setstyle" data-id="${id}" aria-pressed="${id === cur}">${sw(id)}<b>${STYLES[id][0]}${id === cur ? ' ✓' : ''}</b><span class="d">${STYLES[id][1]}</span></button>`).join('')}</div>
     <div class="grp">Work and personal colours <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· syncs to all your devices</span></div>
-    <div class="kset"><label><input type="color" id="k-work" value="${kindColor('w')}"><span>Work</span></label><label><input type="color" id="k-pers" value="${kindColor('p')}"><span>Personal</span></label><button class="btn sm" data-act="kreset">Reset</button></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-shade" ${shadeOn() ? 'checked' : ''}> Use shades of these colours for each list’s dot</label></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-hideev" ${hideEv() ? 'checked' : ''}> Hide personal event details on the dashboard</label></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-zones" ${db.prefs.zones !== false ? 'checked' : ''}> Show the US time zones strip at the bottom of every screen</label></div>
+    <div class="kset"><label><input type="color" id="k-work" value="${kindColor('w')}"><span>Work</span></label><label><input type="color" id="k-pers" value="${kindColor('p')}"><span>Personal</span></label><button class="btn sm" data-act="kreset">Reset</button></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-shade" ${shadeOn() ? 'checked' : ''}> Use shades of these colours for each list’s dot</label></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-auto" ${wkAuto() ? 'checked' : ''}> Count checked steps and added notes as effort for the day</label></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-hideev" ${hideEv() ? 'checked' : ''}> Hide personal event details on the dashboard</label></div><div class="kset" style="margin-top:6px"><label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="k-zones" ${db.prefs.zones !== false ? 'checked' : ''}> Show the US time zones strip at the bottom of every screen</label></div>
     <p class="hint">The stripe on the left of every task. A task is Work when its list is included in the Weekly report and Personal when that box is unticked (set per list).</p>
     <div class="grp">Light or dark <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">· this device only</span></div>
     <div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="${th === k ? 'on' : ''}" data-act="setmode" data-id="${k}">${n}</button>`).join('')}</div>
@@ -2187,6 +2312,7 @@ document.addEventListener('click', e => {
   const t = e.target;
   const done = t.closest('[data-done]'); if (done) { e.stopPropagation(); toggleDone(done.dataset.done); return; }
   const star = t.closest('[data-star]'); if (star) { e.stopPropagation(); const x = byId(star.dataset.star); x.star = !x.star; touch(x); commit(); return; }
+  const wkb = t.closest('[data-wk]'); if (wkb) { e.stopPropagation(); wkAct('wkquick', wkb.dataset.wk); return; }
   const stepdel = t.closest('[data-stepdel]'); if (stepdel) { const x = byId(openId); if (x.ce) return; x.steps.splice(+stepdel.dataset.stepdel, 1); touch(x); commit(); return; }
   if (t.closest('#sqClear')) { q = ''; const el = $('#sq'); if (el) { el.value = ''; el.focus(); } $('#sres').innerHTML = resultsHTML(); return; }
   const ctl = t.closest('[data-act=ptog],[data-act=pjdtog],[data-act=projsec]');
@@ -2220,6 +2346,7 @@ document.addEventListener('click', e => {
   const act = t.closest('[data-act]'); if (act) { actEl = act; doAct(act.dataset.act, act.dataset.id); }
 });
 function doAct(a, id) {
+  if (a.startsWith('wk')) return wkAct(a, id);
   if (a.startsWith('rep')) return reportAct(a, id);
   if (a === 'closedrawer') closeDrawer();
   else if (a === 'deltask') deleteTask(id);
@@ -2286,9 +2413,10 @@ function doAct(a, id) {
 }
 document.addEventListener('input', e => { const ds = e.target.dataset; if (ds && ds.msi != null && msDraft[+ds.msi]) { const m = msDraft[+ds.msi], f = ds.msf; if (f === 'done') { m.done = e.target.checked; renderView(); return; } m[f] = f === 'pct' ? Math.max(0, Math.min(100, Math.round(+e.target.value || 0))) : e.target.value; return; } if (e.target.id === 'p-note') { noteDraft = e.target.value; return; } if (e.target.id === 'sq') { q = e.target.value; $('#sres').innerHTML = resultsHTML(); } if (e.target.id === 'f-notes') autosize(e.target); if (e.target.id === 'f-title') autosize(e.target, 0); if (e.target.id === 'p-name') { const v = $('#p-preview'); if (v) v.textContent = e.target.value.trim() || 'Dennis'; } });
 window.addEventListener('resize', () => { autosize($('#f-notes')); autosize($('#f-title'), 0); });
-document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.av) { avChange(e.target); return; } if (e.target.dataset && e.target.dataset.nspick) { if (e.target.value) setDue(e.target.dataset.nspick, e.target.value); return; } if (e.target.id === 'repfmt') { settings.reportFmt = e.target.value; saveSettings(); return; } handleChange(e); });
+document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.av) { avChange(e.target); return; } if (e.target.dataset && e.target.dataset.nspick) { if (e.target.value) setDue(e.target.dataset.nspick, e.target.value); return; } if (e.target.id === 'repfmt') { settings.reportFmt = e.target.value; saveSettings(); return; } if (e.target.id === 'rp-notes' || e.target.id === 'rp-times') { settings[e.target.id === 'rp-notes' ? 'repNotes' : 'repTimes'] = e.target.checked; saveSettings(); return; } if (e.target.id === 'k-auto') { db.prefs.autoEffort = e.target.checked; db.prefs.updated = Date.now(); persist(); scheduleSync(); document.querySelectorAll('#k-auto').forEach(n => { n.checked = e.target.checked; }); return; } handleChange(e); });
 function handleChange(e) { if ($('#drawer').contains(e.target)) drawerChange(e); else if ($('#view').contains(e.target)) settingsChange(e); }
 document.addEventListener('keydown', e => {
+  if (e.target.id === 'wk-note' && e.key === 'Enter') { e.preventDefault(); wkLog(); return; }
   if (e.target.id === 'f-newstep' && e.key === 'Enter' && e.target.value.trim()) { const t = byId(openId); if (t.ce) return; t.steps.push({ t: e.target.value.trim(), done: false }); touch(t); commit(); setTimeout(() => $('#f-newstep')?.focus(), 0); }
   else if (e.target.id === 'p-add' && e.key === 'Enter' && e.target.value.trim()) { const p = projById(e.target.dataset.id); if (p) { const pl = projLists(p.id)[0]; const t = newTask({ title: e.target.value.trim(), list: pl ? pl.id : assignable()[0].id, project: pl ? '' : p.id, source: 'project' }); db.tasks.push(t); e.target.value = ''; commit(); } }
   else if (e.target.id === 'f-title' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
